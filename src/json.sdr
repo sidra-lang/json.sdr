@@ -442,11 +442,11 @@ pub verified def stringifyPretty(v: Value): String = {
 }
 
 /// Encode `x` via `std.codec.Encode` and serialize to compact JSON text.
-pub verified def toJson(x): forall a. (Encode a) => a -> String =
+pub verified def (Encode a) => toJson(x: a): String =
     stringify(encode(x))
 
 /// Encode `x` via `std.codec.Encode` and serialize to pretty-printed JSON text.
-pub verified def toJsonPretty(x): forall a. (Encode a) => a -> String =
+pub verified def (Encode a) => toJsonPretty(x: a): String =
     stringifyPretty(encode(x))
 
 /// Parse `raw` as JSON and run typed `std.codec.Decoder` `dec` on the resulting value.
