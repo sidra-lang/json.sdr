@@ -8,7 +8,7 @@ Add `json` to your `sidra.toml`:
 
 ```toml
 [deps]
-json = { git = "github.com/sidra-lang/json.sdr", version = "0.1.0" }
+json = { git = "github.com/sidra-lang/json.sdr", version = "0.2.2" }
 ```
 
 ## Quick Example
