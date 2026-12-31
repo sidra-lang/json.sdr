@@ -1,191 +1,334 @@
+use std.bytes.{bytesNew, bytesPushByte, bytesFreeze, immBytesFromString}
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.str.{intToStr, i64ToStr, floatToStr, parseFloat, strContains}
 use std.buf.{bufNew, bufPushStr, bufToString}
 use std.codec.{
-    Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj,
-    DecodeErr, Decoder, Encode, encode, formatErr,
-    object, (:=), (|>),
-    succeed, map, int, str, list, at, req, opt, withDefault, tagged
+  Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj,
+  DecodeErr, Decoder, Encode, encode, formatErr,
+  object, (:=), (|>),
+  succeed, map, int, str, list, at, req, opt, withDefault, tagged
 }
 use parsec.{parse as parsecParse, parseNamed as parsecParseNamed, formatParseError}
 use json.{
-    parse, parseNamed, parseError, parseWithMaxDepth, parseValue,
-    stringify, stringifyPretty, toJson, toJsonPretty, decodeString
+  parse, parseNamed, parseError, parseWithMaxDepth, parseValue,
+  stringify, stringifyPretty, toJson, toJsonPretty, decodeString,
+  JsonDoc, JsonKind, JNull, JBool, JInt, JFloat, JStr, JArray, JObject,
+  parseDoc, parseDocResult, parseDocStr, parseDocStrResult, parseDocWithMaxDepth,
+  docRoot, docNodeCount, docIsValid, docKind, docLen, docNodeLen, docNodeEnd,
+  docInt, docBool, docFloat, docStr, docStrEq, docArrayAt, docObjectFind,
+  docNodeToValue, docToValue
 }
+use std.eff.{runFail}
 
 def assertEqStr(name: String, expected: String, actual: String): Void =
-    if (expected == actual) ()
-    else {
-        printLn("FAIL [" + name + "]: expected '" + expected + "', got '" + actual + "'");
-        let _ = 1 / 0;
-        ()
-    }
+  if (expected == actual) ()
+  else {
+    printLn("FAIL [" + name + "]: expected '" + expected + "', got '" + actual + "'");
+    let _ = 1 / 0;
+    ()
+  }
 
 def assertTrue(name: String, cond: Bool): Void =
-    if (cond) ()
-    else {
-        printLn("FAIL [" + name + "]: expected true");
-        let _ = 1 / 0;
-        ()
-    }
+  if (cond) ()
+  else {
+    printLn("FAIL [" + name + "]: expected true");
+    let _ = 1 / 0;
+    ()
+  }
 
 def isErr(r: Result a b): Bool = match r {
-    Err(_) -> true,
-    Ok(_) -> false,
+  Err(_) -> true,
+  Ok(_) -> false,
 }
 
 data Player {
-    Player { id: String, name: String, hp: Int, title: Option String },
+  Player { id: String, name: String, hp: Int, title: Option String },
 }
 
 data Action {
-    Move(String),
-    Rest,
+  Move(String),
+  Rest,
 }
 
 instance Encode Player {
-    def encode(p) = object([
-        "id" := p.id,
-        "name" := p.name,
-        "hp" := p.hp,
-        "title" := p.title,
-    ])
+  def encode(p) = object([
+    "id" := p.id,
+    "name" := p.name,
+    "hp" := p.hp,
+    "title" := p.title,
+  ])
 }
 
 def decodePlayer(): Decoder Player =
-    succeed((id) -> (name) -> (hp) -> (title) -> Player {
-        id: id, name: name, hp: hp, title: title
-    })
-    |> req("id", str)
-    |> req("name", str)
-    |> withDefault("hp", int, 100)
-    |> opt("title", str)
+  succeed((id) -> (name) -> (hp) -> (title) -> Player {
+    id: id, name: name, hp: hp, title: title
+  })
+  |> req("id", str)
+  |> req("name", str)
+  |> withDefault("hp", int, 100)
+  |> opt("title", str)
 
 def decodeAction(): Decoder Action =
-    tagged("type", [
-        ("move", map((d) -> Move(d), at("dir", str))),
-        ("rest", succeed(Rest)),
-    ])
+  tagged("type", [
+    ("move", map((d) -> Move(d), at("dir", str))),
+    ("rest", succeed(Rest)),
+  ])
 
 def main(): Void = {
-    // 1. Primitives & empty containers
-    assertEqStr("null", "null", match parse("null") { Ok(v) -> stringify(v), Err(e) -> e });
-    assertEqStr("true", "true", match parse(" true ") { Ok(v) -> stringify(v), Err(e) -> e });
-    assertEqStr("false", "false", match parse("false") { Ok(v) -> stringify(v), Err(e) -> e });
-    assertEqStr("empty_arr", "[]", match parse(" [ ] ") { Ok(v) -> stringify(v), Err(e) -> e });
-    assertEqStr("empty_obj", "{}", match parse(" { } ") { Ok(v) -> stringify(v), Err(e) -> e });
+  // 1. Primitives & empty containers
+  assertEqStr("null", "null", match parse("null") { Ok(v) -> stringify(v), Err(e) -> e });
+  assertEqStr("true", "true", match parse(" true ") { Ok(v) -> stringify(v), Err(e) -> e });
+  assertEqStr("false", "false", match parse("false") { Ok(v) -> stringify(v), Err(e) -> e });
+  assertEqStr("empty_arr", "[]", match parse(" [ ] ") { Ok(v) -> stringify(v), Err(e) -> e });
+  assertEqStr("empty_obj", "{}", match parse(" { } ") { Ok(v) -> stringify(v), Err(e) -> e });
 
-    // 2. Strings: SIMD >64B fast path, escapes, UTF-16 surrogate pairs
-    let longStr = "abcdefghijklmnopqrstuvwxyz_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_simd_fast_path";
-    assertEqStr("long_str", longStr, match parse("\"" + longStr + "\"") { Ok(VStr(s)) -> s, _ -> "bad" });
-    assertEqStr("surrogate_pair", "4:240", match parse("\"\\uD83D\\uDE80\"") {
-        Ok(VStr(s)) -> intToStr(strLen(s)) + ":" + intToStr(strByteAt(s, 0)),
-        _ -> "bad",
-    });
-    assertEqStr("escapes_rt", "\"a\\nb\\tc\\\"\\\\\"", match parse("\"a\\nb\\tc\\\"\\\\\"") {
-        Ok(v) -> stringify(v),
-        Err(e) -> e,
-    });
+  // 2. Strings: SIMD >64B fast path, escapes, UTF-16 surrogate pairs
+  let longStr = "abcdefghijklmnopqrstuvwxyz_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_simd_fast_path";
+  assertEqStr("long_str", longStr, match parse("\"" + longStr + "\"") { Ok(VStr(s)) -> s, _ -> "bad" });
+  assertEqStr("surrogate_pair", "4:240", match parse("\"\\uD83D\\uDE80\"") {
+    Ok(VStr(s)) -> intToStr(strLen(s)) + ":" + intToStr(strByteAt(s, 0)),
+    _ -> "bad",
+  });
+  assertEqStr("escapes_rt", "\"a\\nb\\tc\\\"\\\\\"", match parse("\"a\\nb\\tc\\\"\\\\\"") {
+    Ok(v) -> stringify(v),
+    Err(e) -> e,
+  });
 
-    // 3. Numbers: Int64 boundaries, lossless float round-trip, NaN/Inf serialization, strict rejections
-    assertEqStr("i64_min", "-9223372036854775808", match parse("-9223372036854775808") {
-        Ok(VInt(n)) -> i64ToStr(n),
-        _ -> "bad",
-    });
-    assertEqStr("i64_max", "9223372036854775807", match parse("9223372036854775807") {
-        Ok(VInt(n)) -> i64ToStr(n),
-        _ -> "bad",
-    });
-    assertTrue("i64_overflow", isErr(parse("18446744073709551616")));
-    assertTrue("i64_overflow_pos", isErr(parse("9223372036854775808")));
-    assertTrue("i64_overflow_neg", isErr(parse("-9223372036854775809")));
-    assertTrue("leading_zero", isErr(parse("01")));
-    assertTrue("neg_leading_zero", isErr(parse("-01")));
-    assertTrue("leading_plus", isErr(parse("+1")));
-    assertTrue("trailing_dot", isErr(parse("1.")));
-    assertTrue("bad_exp", isErr(parse("1e")));
-    assertTrue("float_overflow", isErr(parse("1e500")));
+  // 3. Numbers: Int64 boundaries, lossless float round-trip, NaN/Inf serialization, strict rejections
+  assertEqStr("i64_min", "-9223372036854775808", match parse("-9223372036854775808") {
+    Ok(VInt(n)) -> i64ToStr(n),
+    _ -> "bad",
+  });
+  assertEqStr("i64_max", "9223372036854775807", match parse("9223372036854775807") {
+    Ok(VInt(n)) -> i64ToStr(n),
+    _ -> "bad",
+  });
+  assertTrue("i64_overflow", isErr(parse("18446744073709551616")));
+  assertTrue("i64_overflow_pos", isErr(parse("9223372036854775808")));
+  assertTrue("i64_overflow_neg", isErr(parse("-9223372036854775809")));
+  assertTrue("leading_zero", isErr(parse("01")));
+  assertTrue("neg_leading_zero", isErr(parse("-01")));
+  assertTrue("leading_plus", isErr(parse("+1")));
+  assertTrue("trailing_dot", isErr(parse("1.")));
+  assertTrue("bad_exp", isErr(parse("1e")));
+  assertTrue("float_overflow", isErr(parse("1e500")));
 
-    let tiny = 0.0000001;
-    let huge = 1234567890123.5;
-    assertTrue("rt_tiny", match parse(stringify(VFloat(tiny))) {
-        Ok(VFloat(x)) -> floatToBits64(x) == floatToBits64(tiny),
-        _ -> false,
-    });
-    assertTrue("rt_huge", match parse(stringify(VFloat(huge))) {
-        Ok(VFloat(x)) -> floatToBits64(x) == floatToBits64(huge),
-        _ -> false,
-    });
-    let nanVal = mathSqrt(-1.0);
-    assertEqStr("nan_to_null", "null", stringify(VFloat(nanVal)));
-    assertEqStr("inf_to_null", "null", stringify(VFloat(1.0 / 0.0)));
+  let tiny = 0.0000001;
+  let huge = 1234567890123.5;
+  assertTrue("rt_tiny", match parse(stringify(VFloat(tiny))) {
+    Ok(VFloat(x)) -> floatToBits64(x) == floatToBits64(tiny),
+    _ -> false,
+  });
+  assertTrue("rt_huge", match parse(stringify(VFloat(huge))) {
+    Ok(VFloat(x)) -> floatToBits64(x) == floatToBits64(huge),
+    _ -> false,
+  });
+  let nanVal = mathSqrt(-1.0);
+  assertEqStr("nan_to_null", "null", stringify(VFloat(nanVal)));
+  assertEqStr("inf_to_null", "null", stringify(VFloat(1.0 / 0.0)));
 
-    // 4. Nested objects, arrays, pretty printing, and strict syntax rejections
-    let sample = "{\"name\":\"sidra\",\"ver\":2,\"ok\":true,\"none\":null,\"arr\":[1,2.5,\"hi\\n\"]}";
-    assertEqStr("roundtrip_nested", sample, match parse(sample) {
-        Ok(v) -> stringify(v),
-        Err(e) -> e,
-    });
-    let pretty = match parse("{\"a\":[1,2]}") {
-        Ok(v) -> stringifyPretty(v),
-        Err(e) -> e,
-    };
-    assertTrue("pretty_has_nl", strContains(pretty, "\n  \"a\": [\n"));
-    assertTrue("trailing_comma_arr", isErr(parse("[1, 2,]")));
-    assertTrue("trailing_comma_obj", isErr(parse("{\"a\": 1,}")));
-    assertTrue("trailing_garbage", isErr(parse("123 abc")));
-    assertTrue("ctrl_char_in_str", isErr(parse("\"a\nb\"")));
-    assertTrue("missing_colon", isErr(parse("{\"a\" 1}")));
+  // 4. Nested objects, arrays, pretty printing, and strict syntax rejections
+  let sample = "{\"name\":\"sidra\",\"ver\":2,\"ok\":true,\"none\":null,\"arr\":[1,2.5,\"hi\\n\"]}";
+  assertEqStr("roundtrip_nested", sample, match parse(sample) {
+    Ok(v) -> stringify(v),
+    Err(e) -> e,
+  });
+  let pretty = match parse("{\"a\":[1,2]}") {
+    Ok(v) -> stringifyPretty(v),
+    Err(e) -> e,
+  };
+  assertTrue("pretty_has_nl", strContains(pretty, "\n  \"a\": [\n"));
+  assertTrue("trailing_comma_arr", isErr(parse("[1, 2,]")));
+  assertTrue("trailing_comma_obj", isErr(parse("{\"a\": 1,}")));
+  assertTrue("trailing_garbage", isErr(parse("123 abc")));
+  assertTrue("ctrl_char_in_str", isErr(parse("\"a\nb\"")));
+  assertTrue("missing_colon", isErr(parse("{\"a\" 1}")));
 
-    // 5. Nesting depth limit
-    let b = bufNew();
-    let i = cellNew(0);
-    while (cellGet(i) < 130) {
-        bufPushStr(b, "[");
-        cellSet(i, cellGet(i) + 1)
-    };
-    let j = cellNew(0);
-    while (cellGet(j) < 130) {
-        bufPushStr(b, "]");
-        cellSet(j, cellGet(j) + 1)
-    };
-    assertTrue("depth_128_rejects_130", isErr(parse(bufToString(b))));
-    assertTrue("depth_256_accepts_130", match parseWithMaxDepth(256, bufToString(b)) { Ok(_) -> true, Err(_) -> false });
+  // 5. Nesting depth limit
+  let b = bufNew();
+  let i = cellNew(0);
+  while (cellGet(i) < 130) {
+    bufPushStr(b, "[");
+    cellSet(i, cellGet(i) + 1)
+  };
+  let j = cellNew(0);
+  while (cellGet(j) < 130) {
+    bufPushStr(b, "]");
+    cellSet(j, cellGet(j) + 1)
+  };
+  assertTrue("depth_128_rejects_130", isErr(parse(bufToString(b))));
+  assertTrue("depth_256_accepts_130", match parseWithMaxDepth(256, bufToString(b)) { Ok(_) -> true, Err(_) -> false });
 
-    // 6. `std.codec` pipeline & error path
-    let p = Player { id: "p1", name: "Linghu", hp: 85, title: Some("Swordsman") };
-    let raw = toJson(p);
-    let rt = match decodeString(decodePlayer(), raw) {
-        Ok(p2) -> p2.id + ":" + p2.name + ":" + intToStr(p2.hp) + ":" + match p2.title { Some(t) -> t, None -> "-" },
-        Err(e) -> "ERR:" + formatErr(e),
-    };
-    assertEqStr("codec_player", "p1:Linghu:85:Swordsman", rt);
-    assertEqStr("codec_defaults", "Ali:100", match decodeString(decodePlayer(), "{\"id\":\"p2\",\"name\":\"\\u0041li\"}") {
-        Ok(p2) -> p2.name + ":" + intToStr(p2.hp),
-        Err(e) -> "ERR:" + formatErr(e),
-    });
-    assertEqStr("codec_tagged", "move:north", match decodeString(decodeAction(), "{\"type\":\"move\",\"dir\":\"north\"}") {
-        Ok(Move(d)) -> "move:" + d,
-        _ -> "bad",
-    });
-    assertEqStr("codec_err_path", "$.items[1]", match decodeString(at("items", list(int)), "{\"items\":[1,\"oops\",3]}") {
-        Ok(_) -> "unexpected-ok",
-        Err(e) -> e.path,
-    });
+  // 6. `std.codec` pipeline & error path
+  let p = Player { id: "p1", name: "Linghu", hp: 85, title: Some("Swordsman") };
+  let raw = toJson(p);
+  let rt = match decodeString(decodePlayer(), raw) {
+    Ok(p2) -> p2.id + ":" + p2.name + ":" + intToStr(p2.hp) + ":" + match p2.title { Some(t) -> t, None -> "-" },
+    Err(e) -> "ERR:" + formatErr(e),
+  };
+  assertEqStr("codec_player", "p1:Linghu:85:Swordsman", rt);
+  assertEqStr("codec_defaults", "Ali:100", match decodeString(decodePlayer(), "{\"id\":\"p2\",\"name\":\"\\u0041li\"}") {
+    Ok(p2) -> p2.name + ":" + intToStr(p2.hp),
+    Err(e) -> "ERR:" + formatErr(e),
+  });
+  assertEqStr("codec_tagged", "move:north", match decodeString(decodeAction(), "{\"type\":\"move\",\"dir\":\"north\"}") {
+    Ok(Move(d)) -> "move:" + d,
+    _ -> "bad",
+  });
+  assertEqStr("codec_err_path", "$.items[1]", match decodeString(at("items", list(int)), "{\"items\":[1,\"oops\",3]}") {
+    Ok(_) -> "unexpected-ok",
+    Err(e) -> e.path,
+  });
 
-    // 7. Parsec diagnostic formatting & `parseValue` composability
-    let diagRes = match parseNamed("cfg.json", "{\n  \"a\": [1, ]\n}") {
-        Ok(_) -> "unexpected-ok",
-        Err(e) -> formatParseError(e),
-    };
-    assertTrue("parsec_diag_file_line", strContains(diagRes, "cfg.json:2:"));
+  // 7. Parsec diagnostic formatting & `parseValue` composability
+  let diagRes = match parseNamed("cfg.json", "{\n  \"a\": [1, ]\n}") {
+    Ok(_) -> "unexpected-ok",
+    Err(e) -> formatParseError(e),
+  };
+  assertTrue("parsec_diag_file_line", strContains(diagRes, "cfg.json:2:"));
 
-    let embedded = match parsecParse(parseValue, "  {\"k\":42}") {
-        Ok(v) -> stringify(v),
-        Err(e) -> formatParseError(e),
-    };
-    assertEqStr("parsec_composable", "{\"k\":42}", embedded);
+  let embedded = match parsecParse(parseValue, "  {\"k\":42}") {
+    Ok(v) -> stringify(v),
+    Err(e) -> formatParseError(e),
+  };
+  assertEqStr("parsec_composable", "{\"k\":42}", embedded);
 
-    printLn("PASS [json]: all specs verified")
+  // 8. Flat-Tape `JsonDoc` API (`parseDoc`, `parseDocStr`, accessors, `docToValue`, SIMD/SWAR paths)
+  let docRaw = "{\"id\":42,\"neg\":-9223372036854775808,\"big\":9223372036854775807,\"pi\":3.5,\"ok\":true,\"no\":false,\"nil\":null,\"name\":\"user_000001\",\"long\":\"" + longStr + "\",\"esc\":\"a\\nb\\u0000\\uD83D\\uDE80\",\"arr\":[10,20,{\"k\":\"v\"}]}";
+  match parseDocStrResult(docRaw) {
+    Err(e) -> assertEqStr("doc_parse_ok", "ok", "ERR:" + e),
+    Ok(doc) -> {
+      let root = docRoot(doc);
+      assertTrue("doc_valid", docIsValid(doc));
+      assertTrue("doc_root_obj", docKind(doc, root) == JObject);
+      assertTrue("doc_root_len", docLen(doc) == 11 && docNodeLen(doc, root) == 11);
+      assertTrue("doc_node_count", docNodeCount(doc) > 20);
+      assertTrue("doc_id", match docObjectFind(doc, root, "id") {
+        Some(idx) -> docKind(doc, idx) == JInt && docInt(doc, idx) == 42 && docFloat(doc, idx) == 42.0,
+        None -> false,
+      });
+      assertEqStr("doc_i64_min", "-9223372036854775808", match docObjectFind(doc, root, "neg") {
+        Some(idx) -> intToStr(docInt(doc, idx)),
+        None -> "missing",
+      });
+      assertEqStr("doc_i64_max", "9223372036854775807", match docObjectFind(doc, root, "big") {
+        Some(idx) -> intToStr(docInt(doc, idx)),
+        None -> "missing",
+      });
+      assertTrue("doc_float", match docObjectFind(doc, root, "pi") {
+        Some(idx) -> docKind(doc, idx) == JFloat && docFloat(doc, idx) == 3.5,
+        None -> false,
+      });
+      assertTrue("doc_bool_t", match docObjectFind(doc, root, "ok") {
+        Some(idx) -> docKind(doc, idx) == JBool && docBool(doc, idx),
+        None -> false,
+      });
+      assertTrue("doc_bool_f", match docObjectFind(doc, root, "no") {
+        Some(idx) -> docKind(doc, idx) == JBool && !docBool(doc, idx),
+        None -> false,
+      });
+      assertTrue("doc_null", match docObjectFind(doc, root, "nil") {
+        Some(idx) -> docKind(doc, idx) == JNull,
+        None -> false,
+      });
+      assertTrue("doc_name_eq", match docObjectFind(doc, root, "name") {
+        Some(idx) -> docKind(doc, idx) == JStr && docStrEq(doc, idx, "user_000001") && docStr(doc, idx) == "user_000001",
+        None -> false,
+      });
+      assertEqStr("doc_long_simd", longStr, match docObjectFind(doc, root, "long") {
+        Some(idx) -> docStr(doc, idx),
+        None -> "missing",
+      });
+      assertTrue("doc_esc_surrogate_nul", match docObjectFind(doc, root, "esc") {
+        Some(idx) -> {
+          let s = docStr(doc, idx);
+          strLen(s) == 8 && strByteAt(s, 1) == 10 && strByteAt(s, 3) == 0 && strByteAt(s, 4) == 240
+        },
+        None -> false,
+      });
+      assertTrue("doc_arr_nested", match docObjectFind(doc, root, "arr") {
+        Some(aIdx) ->
+          docKind(doc, aIdx) == JArray
+          && docNodeLen(doc, aIdx) == 3
+          && match docArrayAt(doc, aIdx, 2) {
+            Some(oIdx) -> match docObjectFind(doc, oIdx, "k") {
+              Some(vIdx) -> docStrEq(doc, vIdx, "v"),
+              None -> false,
+            },
+            None -> false,
+          },
+        None -> false,
+      });
+      assertEqStr("doc_to_value_rt", match parse(docRaw) { Ok(v) -> stringify(v), Err(e) -> e }, stringify(docToValue(doc)))
+    },
+  };
+
+  // Effectful `parseDoc` / `parseDocStr` / `parseDocWithMaxDepth`
+  assertTrue("doc_eff_ok", match runFail(() -> parseDoc(immBytesFromString("[1,2,3]"))) {
+    Ok(d) -> docLen(d) == 3,
+    Err(_) -> false,
+  });
+  assertTrue("doc_eff_str_ok", match runFail(() -> parseDocStr("{\"a\":1}")) {
+    Ok(d) -> docLen(d) == 1,
+    Err(_) -> false,
+  });
+  assertTrue("doc_depth_128_rejects_130", isErr(parseDocStrResult(bufToString(b))));
+  assertTrue("doc_depth_256_accepts_130", match runFail(() -> parseDocWithMaxDepth(256, immBytesFromString(bufToString(b)))) {
+    Ok(d) -> docLen(d) == 1,
+    Err(_) -> false,
+  });
+
+  // Dense array retry path (exceeds initialNodeCap = len / 6 + 64)
+  let dense = bytesNew();
+  bytesPushByte(dense, 91);
+  let _ = for (k = 0) {
+    if (k < 250) {
+      if (k > 0) bytesPushByte(dense, 44);
+      bytesPushByte(dense, 48);
+      continue(k + 1)
+    } else ()
+  };
+  bytesPushByte(dense, 93);
+  assertTrue("doc_dense_retry", match parseDocResult(bytesFreeze(dense)) {
+    Ok(d) -> docLen(d) == 250 && match docArrayAt(d, 0, 249) { Some(idx) -> docInt(d, idx) == 0, None -> false },
+    Err(_) -> false,
+  });
+
+  // Strict RFC 8259 rejections on `parseDocResult`
+  assertTrue("doc_rej_empty", isErr(parseDocStrResult("")));
+  assertTrue("doc_rej_ws_only", isErr(parseDocStrResult("   \t\r\n")));
+  let ffBytes = bytesNew();
+  bytesPushByte(ffBytes, 12);
+  bytesPushByte(ffBytes, 49);
+  assertTrue("doc_rej_formfeed", isErr(parseDocResult(bytesFreeze(ffBytes))));
+  assertTrue("doc_rej_leading_zero", isErr(parseDocStrResult("01")));
+  assertTrue("doc_rej_neg_leading_zero", isErr(parseDocStrResult("-01")));
+  assertTrue("doc_rej_plus", isErr(parseDocStrResult("+1")));
+  assertTrue("doc_rej_dot_end", isErr(parseDocStrResult("1.")));
+  assertTrue("doc_rej_bad_exp", isErr(parseDocStrResult("1e+")));
+  assertTrue("doc_rej_inf", isErr(parseDocStrResult("1e500")));
+  assertTrue("doc_rej_i64_ov", isErr(parseDocStrResult("9223372036854775808")));
+  assertTrue("doc_rej_trailing", isErr(parseDocStrResult("1 2")));
+  assertTrue("doc_rej_trailing_comma_arr", isErr(parseDocStrResult("[1,]")));
+  assertTrue("doc_rej_trailing_comma_obj", isErr(parseDocStrResult("{\"a\":1,}")));
+  assertTrue("doc_rej_ctrl_str", isErr(parseDocStrResult("\"a\nb\"")));
+  assertTrue("doc_rej_lone_hi_surr", isErr(parseDocStrResult("\"\\uD800\"")));
+  assertTrue("doc_rej_lone_lo_surr", isErr(parseDocStrResult("\"\\uDC00\"")));
+  // Invalid raw UTF-8 (overlong 0xC0 0xAF and surrogate 0xED 0xA0 0x80)
+  let badUtf8 = bytesNew();
+  bytesPushByte(badUtf8, 34);
+  bytesPushByte(badUtf8, 192);
+  bytesPushByte(badUtf8, 175);
+  bytesPushByte(badUtf8, 34);
+  assertTrue("doc_rej_overlong_utf8", isErr(parseDocResult(bytesFreeze(badUtf8))));
+  let badSurrUtf8 = bytesNew();
+  bytesPushByte(badSurrUtf8, 34);
+  bytesPushByte(badSurrUtf8, 237);
+  bytesPushByte(badSurrUtf8, 160);
+  bytesPushByte(badSurrUtf8, 128);
+  bytesPushByte(badSurrUtf8, 34);
+  assertTrue("doc_rej_surrogate_utf8", isErr(parseDocResult(bytesFreeze(badSurrUtf8))));
+
+  printLn("PASS [json]: all specs verified")
 }
