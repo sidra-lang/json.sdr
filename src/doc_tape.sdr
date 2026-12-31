@@ -4,8 +4,8 @@
 /// Backed by an unboxed `MutArray Int` flat tape and `std.vec.Vec Int` numeric pool with
 /// Z3-verified 64-bit bit-packing, capacity growth, and frame-encoding kernels.
 use std.bytes.{
-    Bytes, ImmBytes, bytesWithCap, bytesLen, bytesPushByte, bytesGet,
-    bytesSliceToString, immBytesLen, immBytesSliceToString, immBytesEqStrAt
+  Bytes, ImmBytes, bytesWithCap, bytesLen, bytesPushByte, bytesGet,
+  bytesSliceToString, immBytesLen, immBytesSliceToString, immBytesEqStrAt
 }
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
 use std.list.{listRev}
@@ -16,13 +16,13 @@ use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecAt}
 
 /// Tag identifying the JSON value kind stored at a tape node index.
 pub data JsonKind {
-    JNull,
-    JBool,
-    JInt,
-    JFloat,
-    JStr,
-    JArray,
-    JObject,
+  JNull,
+  JBool,
+  JInt,
+  JFloat,
+  JStr,
+  JArray,
+  JObject,
 } : Eq
 
 // ── Private Node Tag Constants ───────────────────────────────────────────────
@@ -43,119 +43,119 @@ def TAG_OBJECT(): Int = 10
 
 /// Verified predicate: `true` iff `v` fits in a signed 60-bit inline tape integer.
 pub verified def isInlineInt(v: Int): Bool
-    ensures ok -> ok <==> (v >= -576460752303423488 && v <= 576460752303423487)
+  ensures ok -> ok <==> (v >= -576460752303423488 && v <= 576460752303423487)
 = v >= -576460752303423488 && v <= 576460752303423487
 
 /// Verified packing of an inline signed 60-bit integer into a 64-bit tape word (`TAG_INT_INL = 3`).
 pub verified def packIntInl(v: Int): Int
-    requires isInlineInt(v)
-    ensures w -> (w & 15) == 3 && (w >> 4) == v
+  requires isInlineInt(v)
+  ensures w -> (w & 15) == 3 && (w >> 4) == v
 = (v << 4) | 3
 
 /// Verified extraction of a signed 60-bit inline integer from a tape word.
 pub verified def unpackIntInl(w: Int): Int
-    ensures r -> r == (w >> 4) && r >= -576460752303423488 && r <= 576460752303423487
+  ensures r -> r == (w >> 4) && r >= -576460752303423488 && r <= 576460752303423487
 = w >> 4
 
 /// Verified packing of a pooled-value tape word (`TAG_INT_POOL = 4`, `TAG_FLOAT_POOL = 5`, `TAG_STR_BIG = 8`).
 pub verified def packPoolNode(tag: Int, poolIdx: Int): Int
-    requires tag >= 0 && tag <= 15
-    requires poolIdx >= 0 && poolIdx <= 1152921504606846975
-    ensures w -> (w & 15) == tag && (w >>> 4) == poolIdx
+  requires tag >= 0 && tag <= 15
+  requires poolIdx >= 0 && poolIdx <= 1152921504606846975
+  ensures w -> (w & 15) == tag && (w >>> 4) == poolIdx
 = tag | (poolIdx << 4)
 
 /// Verified extraction of a 60-bit unsigned pool index from a tape word.
 pub verified def unpackPoolIdx(w: Int): Int
-    ensures r -> r >= 0 && r <= 1152921504606846975 && r == (w >>> 4)
+  ensures r -> r >= 0 && r <= 1152921504606846975 && r == (w >>> 4)
 = w >>> 4
 
 /// Verified predicate: `true` iff `(off, len)` fits in a single 64-bit string tape word
 /// (36-bit byte offset up to 64 GiB, 24-bit byte length up to 16 MiB).
 pub verified def canPackStr(off: Int, len: Int): Bool
-    ensures ok -> ok <==> (off >= 0 && off <= 68719476735 && len >= 0 && len <= 16777215)
+  ensures ok -> ok <==> (off >= 0 && off <= 68719476735 && len >= 0 && len <= 16777215)
 = off >= 0 && off <= 68719476735 && len >= 0 && len <= 16777215
 
 /// Verified packing of a string slice `(off, len)` into a 64-bit tape word
 /// (`TAG_STR_SRC = 6` or `TAG_STR_ARENA = 7`).
 pub verified def packStrNode(tag: Int, off: Int, len: Int): Int
-    requires(tag == 6 || tag == 7) && canPackStr(off, len)
-    ensures w ->
-    (w & 15) == tag
-    && ((w >>> 4) & 68719476735) == off
-    && (w >>> 40) == len
-    = tag | (off << 4) | (len << 40)
+  requires(tag == 6 || tag == 7) && canPackStr(off, len)
+  ensures w ->
+  (w & 15) == tag
+  && ((w >>> 4) & 68719476735) == off
+  && (w >>> 40) == len
+  = tag | (off << 4) | (len << 40)
 
 /// Verified extraction of the 36-bit byte offset from a packed string tape word.
 pub verified def unpackStrOff(w: Int): Int
-    ensures r -> r >= 0 && r <= 68719476735 && r == ((w >>> 4) & 68719476735)
+  ensures r -> r >= 0 && r <= 68719476735 && r == ((w >>> 4) & 68719476735)
 = (w >>> 4) & 68719476735
 
 /// Verified extraction of the 24-bit byte length from a packed string tape word.
 pub verified def unpackStrLen(w: Int): Int
-    ensures r -> r >= 0 && r <= 16777215 && r == (w >>> 40)
+  ensures r -> r >= 0 && r <= 16777215 && r == (w >>> 40)
 = w >>> 40
 
 /// Verified predicate: `true` iff container `(endIdx, count)` fits in a single 64-bit tape word
 /// (32-bit end node index, 28-bit direct child/entry count).
 pub verified def canPackContainer(endIdx: Int, count: Int): Bool
-    ensures ok -> ok <==> (endIdx >= 0 && endIdx <= 4294967295 && count >= 0 && count <= 268435455)
+  ensures ok -> ok <==> (endIdx >= 0 && endIdx <= 4294967295 && count >= 0 && count <= 268435455)
 = endIdx >= 0 && endIdx <= 4294967295 && count >= 0 && count <= 268435455
 
 /// Verified packing of an array (`9`) or object (`10`) header with `endIdx` and direct `count`.
 pub verified def packContainer(tag: Int, endIdx: Int, count: Int): Int
-    requires(tag == 9 || tag == 10) && canPackContainer(endIdx, count)
-    ensures w ->
-    (w & 15) == tag
-    && ((w >>> 4) & 4294967295) == endIdx
-    && (w >>> 36) == count
-    = tag | (endIdx << 4) | (count << 36)
+  requires(tag == 9 || tag == 10) && canPackContainer(endIdx, count)
+  ensures w ->
+  (w & 15) == tag
+  && ((w >>> 4) & 4294967295) == endIdx
+  && (w >>> 36) == count
+  = tag | (endIdx << 4) | (count << 36)
 
 /// Verified extraction of the 32-bit exclusive end tape index from a container header word.
 pub verified def unpackContainerEnd(w: Int): Int
-    ensures r -> r >= 0 && r <= 4294967295 && r == ((w >>> 4) & 4294967295)
+  ensures r -> r >= 0 && r <= 4294967295 && r == ((w >>> 4) & 4294967295)
 = (w >>> 4) & 4294967295
 
 /// Verified extraction of the 28-bit direct element/field count from a container header word.
 pub verified def unpackContainerCount(w: Int): Int
-    ensures r -> r >= 0 && r <= 268435455 && r == (w >>> 36)
+  ensures r -> r >= 0 && r <= 268435455 && r == (w >>> 36)
 = w >>> 36
 
 /// Verified extraction of the 4-bit node tag (`0..15`) from any 64-bit tape word.
 pub verified def nodeTag(w: Int): Int
-    ensures r -> r >= 0 && r <= 15 && r == (w & 15)
+  ensures r -> r >= 0 && r <= 15 && r == (w & 15)
 = w & 15
 
 /// Verified initial tape capacity estimator avoiding negative capacities.
 pub verified def initialNodeCap(inputLen: Int): Int
-    requires inputLen >= 0 && inputLen <= 4611686018427387903
-    ensures cap -> cap >= 64
+  requires inputLen >= 0 && inputLen <= 4611686018427387903
+  ensures cap -> cap >= 64
 = (inputLen / 6) + 64
 
 /// Verified strict upper bound on flat-tape nodes for any valid RFC 8259 JSON input of `inputLen` bytes:
 /// every scalar/string/container consumes at least 1 byte plus separator, so `nodeCount <= (inputLen / 2) + 4`.
 pub verified def maxNodeCap(inputLen: Int): Int
-    requires inputLen >= 0 && inputLen <= 4611686018427387903
-    ensures cap -> cap >= 4 && cap >= (inputLen / 2) + 4
+  requires inputLen >= 0 && inputLen <= 4611686018427387903
+  ensures cap -> cap >= 4 && cap >= (inputLen / 2) + 4
 = (inputLen / 2) + 4
 
 /// Verified UTF-8 byte sequence encoding length for a valid Unicode scalar value.
 pub verified def utf8EncodedLen(cp: Int): Int
-    requires cp >= 0 && cp <= 1114111
-    ensures n ->
-    n >= 1 && n <= 4
-    && (cp <= 127 ==> n == 1)
-    && ((cp > 127 && cp <= 2047) ==> n == 2)
-    && ((cp > 2047 && cp <= 65535) ==> n == 3)
-    && (cp > 65535 ==> n == 4)
-    = if (cp <= 127) 1 else if (cp <= 2047) 2 else if (cp <= 65535) 3 else 4
+  requires cp >= 0 && cp <= 1114111
+  ensures n ->
+  n >= 1 && n <= 4
+  && (cp <= 127 ==> n == 1)
+  && ((cp > 127 && cp <= 2047) ==> n == 2)
+  && ((cp > 2047 && cp <= 65535) ==> n == 3)
+  && (cp > 65535 ==> n == 4)
+  = if (cp <= 127) 1 else if (cp <= 2047) 2 else if (cp <= 65535) 3 else 4
 
 // ── Encapsulated Aux Pools & Immutable Flat-Tape JsonDoc ─────────────────────
 
 /// Internal auxiliary pools for rare non-inline values (escaped strings, floats, >60-bit ints).
 pub data TapeAux {
-    src: ImmBytes,
-    nums: Vec Int,
-    arena: Bytes,
+  src: ImmBytes,
+  nums: Vec Int,
+  arena: Bytes,
 }
 
 /// Immutable compact flat-tape JSON document backed by the original `ImmBytes` input.
@@ -163,107 +163,107 @@ pub data TapeAux {
 /// Unescaped strings are zero-copy slices into `src`; escaped strings are decoded into `arena`.
 /// Each tape entry is a single packed 64-bit word supporting O(1) subtree skipping and O(1) length queries.
 pub data JsonDoc {
-    src: ImmBytes,
-    nodes: MutArray Int,
-    nodeCount: Int,
-    nums: Vec Int,
-    arena: Bytes,
+  src: ImmBytes,
+  nodes: MutArray Int,
+  nodeCount: Int,
+  nums: Vec Int,
+  arena: Bytes,
 }
 
 /// Create auxiliary pools for parsing `src`.
 pub def auxNew(src: ImmBytes): TapeAux =
-    TapeAux {
-        src,
-        nums: vecWithCap(32),
-        arena: bytesWithCap(64),
-    }
+  TapeAux {
+    src,
+    nums: vecWithCap(32),
+    arena: bytesWithCap(64),
+  }
 
 /// Allocate the initial flat-tape node backing array pre-sized for `inputLen`.
 pub def allocInitialNodes(inputLen: Int): MutArray Int = {
-    let safeN = if (inputLen < 0) 0 else inputLen;
-    arrayNewZeroed(initialNodeCap(safeN))
+  let safeN = if (inputLen < 0) 0 else inputLen;
+  arrayNewZeroed(initialNodeCap(safeN))
 }
 
 /// Allocate a guaranteed-sufficient flat-tape backing array for worst-case dense inputs (e.g. `[0,0,...]`).
 pub def allocMaxNodes(inputLen: Int): MutArray Int = {
-    let safeN = if (inputLen < 0) 0 else inputLen;
-    arrayNewZeroed(maxNodeCap(safeN))
+  let safeN = if (inputLen < 0) 0 else inputLen;
+  arrayNewZeroed(maxNodeCap(safeN))
 }
 
 /// Construct a finalized `JsonDoc` from parsed flat-tape arrays and auxiliary pools.
 pub def makeDoc(aux: TapeAux, nodes: MutArray Int, nodeCount: Int): JsonDoc =
-    JsonDoc {
-        src: aux.src,
-        nodes,
-        nodeCount,
-        nums: aux.nums,
-        arena: aux.arena,
-    }
+  JsonDoc {
+    src: aux.src,
+    nodes,
+    nodeCount,
+    nums: aux.nums,
+    arena: aux.arena,
+  }
 
 /// Append UTF-8 encoding of Unicode scalar value `cp` (`0..0x10FFFF`) to `aux.arena`.
 pub def arenaPushUtf8(aux: TapeAux, cp: Int): Void = {
-    let n = utf8EncodedLen(cp);
-    if (n == 1) {
-        bytesPushByte(aux.arena, cp)
-    } else if (n == 2) {
-        bytesPushByte(aux.arena, 192 | (cp >>> 6));
-        bytesPushByte(aux.arena, 128 | (cp & 63))
-    } else if (n == 3) {
-        bytesPushByte(aux.arena, 224 | (cp >>> 12));
-        bytesPushByte(aux.arena, 128 | ((cp >>> 6) & 63));
-        bytesPushByte(aux.arena, 128 | (cp & 63))
-    } else {
-        bytesPushByte(aux.arena, 240 | (cp >>> 18));
-        bytesPushByte(aux.arena, 128 | ((cp >>> 12) & 63));
-        bytesPushByte(aux.arena, 128 | ((cp >>> 6) & 63));
-        bytesPushByte(aux.arena, 128 | (cp & 63))
-    }
+  let n = utf8EncodedLen(cp);
+  if (n == 1) {
+    bytesPushByte(aux.arena, cp)
+  } else if (n == 2) {
+    bytesPushByte(aux.arena, 192 | (cp >>> 6));
+    bytesPushByte(aux.arena, 128 | (cp & 63))
+  } else if (n == 3) {
+    bytesPushByte(aux.arena, 224 | (cp >>> 12));
+    bytesPushByte(aux.arena, 128 | ((cp >>> 6) & 63));
+    bytesPushByte(aux.arena, 128 | (cp & 63))
+  } else {
+    bytesPushByte(aux.arena, 240 | (cp >>> 18));
+    bytesPushByte(aux.arena, 128 | ((cp >>> 12) & 63));
+    bytesPushByte(aux.arena, 128 | ((cp >>> 6) & 63));
+    bytesPushByte(aux.arena, 128 | (cp & 63))
+  }
 }
 
 // ── Tape Word Constructors (for Aux-Backed Values) ───────────────────────────
 
 /// Encode a signed 64-bit integer as an inline or pooled tape word.
 pub def encodeIntWord(aux: TapeAux, v: Int): Int =
-    if (isInlineInt(v)) packIntInl(v)
-    else {
-        let pidx = vecLen(aux.nums);
-        vecPush(aux.nums, v);
-        packPoolNode(TAG_INT_POOL(), pidx)
-    }
+  if (isInlineInt(v)) packIntInl(v)
+  else {
+    let pidx = vecLen(aux.nums);
+    vecPush(aux.nums, v);
+    packPoolNode(TAG_INT_POOL(), pidx)
+  }
 
 /// Encode an IEEE-754 64-bit float as a pooled tape word.
 pub def encodeFloatWord(aux: TapeAux, f: Float): Int = {
-    let pidx = vecLen(aux.nums);
-    vecPush(aux.nums, floatToBits64(f));
-    packPoolNode(TAG_FLOAT_POOL(), pidx)
+  let pidx = vecLen(aux.nums);
+  vecPush(aux.nums, floatToBits64(f));
+  packPoolNode(TAG_FLOAT_POOL(), pidx)
 }
 
 /// Encode a zero-copy unescaped string slice pointing into `aux.src`.
 pub def encodeStrSrcWord(aux: TapeAux, off: Int, len: Int): Int =
-    if (canPackStr(off, len)) packStrNode(TAG_STR_SRC(), off, len)
-    else {
-        let pidx = vecLen(aux.nums);
-        vecPush(aux.nums, off);
-        vecPush(aux.nums, len << 1);
-        packPoolNode(TAG_STR_BIG(), pidx)
-    }
+  if (canPackStr(off, len)) packStrNode(TAG_STR_SRC(), off, len)
+  else {
+    let pidx = vecLen(aux.nums);
+    vecPush(aux.nums, off);
+    vecPush(aux.nums, len << 1);
+    packPoolNode(TAG_STR_BIG(), pidx)
+  }
 
 /// Encode a decoded string slice stored in `aux.arena`.
 pub def encodeStrArenaWord(aux: TapeAux, off: Int, len: Int): Int =
-    if (canPackStr(off, len)) packStrNode(TAG_STR_ARENA(), off, len)
-    else {
-        let pidx = vecLen(aux.nums);
-        vecPush(aux.nums, off);
-        vecPush(aux.nums, (len << 1) | 1);
-        packPoolNode(TAG_STR_BIG(), pidx)
-    }
+  if (canPackStr(off, len)) packStrNode(TAG_STR_ARENA(), off, len)
+  else {
+    let pidx = vecLen(aux.nums);
+    vecPush(aux.nums, off);
+    vecPush(aux.nums, (len << 1) | 1);
+    packPoolNode(TAG_STR_BIG(), pidx)
+  }
 
 // ── Public High-Level JsonDoc Inspection & Traversal API ─────────────────────
 
 /// Return the tape index of the root value (`0`).
 pub def docRoot(doc: JsonDoc): Int = {
-    let _ = doc;
-    0
+  let _ = doc;
+  0
 }
 
 /// Return the total number of flat-tape nodes stored in `doc`.
@@ -274,192 +274,192 @@ pub def docIsValid(doc: JsonDoc): Bool = doc.nodeCount > 0
 
 /// Return the `JsonKind` of the tape node at `idx`.
 pub def docKind(doc: JsonDoc, idx: Int): JsonKind =
-    if (idx < 0 || idx >= doc.nodeCount) JNull
-    else {
-        let tag = nodeTag(arrayGet(doc.nodes, idx));
-        if (tag == TAG_NULL()) JNull
-        else if (tag == TAG_FALSE() || tag == TAG_TRUE()) JBool
-        else if (tag == TAG_INT_INL() || tag == TAG_INT_POOL()) JInt
-        else if (tag == TAG_FLOAT_POOL()) JFloat
-        else if (tag == TAG_ARRAY()) JArray
-        else if (tag == TAG_OBJECT()) JObject
-        else JStr
-    }
+  if (idx < 0 || idx >= doc.nodeCount) JNull
+  else {
+    let tag = nodeTag(arrayGet(doc.nodes, idx));
+    if (tag == TAG_NULL()) JNull
+    else if (tag == TAG_FALSE() || tag == TAG_TRUE()) JBool
+    else if (tag == TAG_INT_INL() || tag == TAG_INT_POOL()) JInt
+    else if (tag == TAG_FLOAT_POOL()) JFloat
+    else if (tag == TAG_ARRAY()) JArray
+    else if (tag == TAG_OBJECT()) JObject
+    else JStr
+  }
 
 /// Return the exclusive end tape index of the subtree rooted at `idx` in O(1).
 pub def docNodeEnd(doc: JsonDoc, idx: Int): Int =
-    if (idx < 0 || idx >= doc.nodeCount) idx + 1
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        if (tag == TAG_ARRAY() || tag == TAG_OBJECT()) unpackContainerEnd(w)
-        else idx + 1
-    }
+  if (idx < 0 || idx >= doc.nodeCount) idx + 1
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    if (tag == TAG_ARRAY() || tag == TAG_OBJECT()) unpackContainerEnd(w)
+    else idx + 1
+  }
 
 /// Return the number of direct elements (for `JArray`) or fields (for `JObject`) at `idx` in O(1),
 /// or `0` for scalars and out-of-range indices.
 pub def docNodeLen(doc: JsonDoc, idx: Int): Int =
-    if (idx < 0 || idx >= doc.nodeCount) 0
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        if (tag == TAG_ARRAY() || tag == TAG_OBJECT()) unpackContainerCount(w)
-        else 0
-    }
+  if (idx < 0 || idx >= doc.nodeCount) 0
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    if (tag == TAG_ARRAY() || tag == TAG_OBJECT()) unpackContainerCount(w)
+    else 0
+  }
 
 /// Return the length of the root array/object in O(1), or `0` for scalar roots.
 pub def docLen(doc: JsonDoc): Int =
-    if (doc.nodeCount <= 0) 0 else docNodeLen(doc, 0)
+  if (doc.nodeCount <= 0) 0 else docNodeLen(doc, 0)
 
 /// Extract the signed 64-bit integer at tape node `idx` (`0` if not a `JInt`).
 pub def docInt(doc: JsonDoc, idx: Int): Int =
-    if (idx < 0 || idx >= doc.nodeCount) 0
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        if (tag == TAG_INT_INL()) unpackIntInl(w)
-        else if (tag == TAG_INT_POOL()) vecAt(doc.nums, unpackPoolIdx(w))
-        else 0
-    }
+  if (idx < 0 || idx >= doc.nodeCount) 0
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    if (tag == TAG_INT_INL()) unpackIntInl(w)
+    else if (tag == TAG_INT_POOL()) vecAt(doc.nums, unpackPoolIdx(w))
+    else 0
+  }
 
 /// Extract the boolean value at tape node `idx` (`false` if not `true`).
 pub def docBool(doc: JsonDoc, idx: Int): Bool =
-    if (idx < 0 || idx >= doc.nodeCount) false
-    else nodeTag(arrayGet(doc.nodes, idx)) == TAG_TRUE()
+  if (idx < 0 || idx >= doc.nodeCount) false
+  else nodeTag(arrayGet(doc.nodes, idx)) == TAG_TRUE()
 
 /// Extract the IEEE-754 `Float` value at tape node `idx` (widening `JInt`, `0.0` otherwise).
 pub def docFloat(doc: JsonDoc, idx: Int): Float =
-    if (idx < 0 || idx >= doc.nodeCount) 0.0
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        if (tag == TAG_FLOAT_POOL()) bits64ToFloat(vecAt(doc.nums, unpackPoolIdx(w)))
-        else if (tag == TAG_INT_INL()) intToFloat(unpackIntInl(w))
-        else if (tag == TAG_INT_POOL()) intToFloat(vecAt(doc.nums, unpackPoolIdx(w)))
-        else 0.0
-    }
+  if (idx < 0 || idx >= doc.nodeCount) 0.0
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    if (tag == TAG_FLOAT_POOL()) bits64ToFloat(vecAt(doc.nums, unpackPoolIdx(w)))
+    else if (tag == TAG_INT_INL()) intToFloat(unpackIntInl(w))
+    else if (tag == TAG_INT_POOL()) intToFloat(vecAt(doc.nums, unpackPoolIdx(w)))
+    else 0.0
+  }
 
 /// Extract the decoded `String` value at tape node `idx` (`""` if not a `JStr`).
 pub def docStr(doc: JsonDoc, idx: Int): String =
-    if (idx < 0 || idx >= doc.nodeCount) ""
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        if (tag == TAG_STR_SRC()) immBytesSliceToString(doc.src, unpackStrOff(w), unpackStrLen(w))
-        else if (tag == TAG_STR_ARENA()) bytesSliceToString(doc.arena, unpackStrOff(w), unpackStrLen(w))
-        else if (tag == TAG_STR_BIG()) {
-            let pidx = unpackPoolIdx(w);
-            let off = vecAt(doc.nums, pidx);
-            let taggedLen = vecAt(doc.nums, pidx + 1);
-            let slen = taggedLen >>> 1;
-            if ((taggedLen & 1) != 0) bytesSliceToString(doc.arena, off, slen)
-            else immBytesSliceToString(doc.src, off, slen)
-        } else ""
-    }
+  if (idx < 0 || idx >= doc.nodeCount) ""
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    if (tag == TAG_STR_SRC()) immBytesSliceToString(doc.src, unpackStrOff(w), unpackStrLen(w))
+    else if (tag == TAG_STR_ARENA()) bytesSliceToString(doc.arena, unpackStrOff(w), unpackStrLen(w))
+    else if (tag == TAG_STR_BIG()) {
+      let pidx = unpackPoolIdx(w);
+      let off = vecAt(doc.nums, pidx);
+      let taggedLen = vecAt(doc.nums, pidx + 1);
+      let slen = taggedLen >>> 1;
+      if ((taggedLen & 1) != 0) bytesSliceToString(doc.arena, off, slen)
+      else immBytesSliceToString(doc.src, off, slen)
+    } else ""
+  }
 
 def arenaEqStrAt(arena: Bytes, off: Int, len: Int, want: String): Bool =
-    if (len != strLen(want)) false
-    else for (i = 0) {
-        if (i < len) {
-            if (bytesGet(arena, off + i) != strByteAt(want, i)) false
-            else continue(i + 1)
-        } else true
-    }
+  if (len != strLen(want)) false
+  else for (i = 0) {
+    if (i < len) {
+      if (bytesGet(arena, off + i) != strByteAt(want, i)) false
+      else continue(i + 1)
+    } else true
+  }
 
 /// Zero-allocation comparison between string node `idx` and `want`.
 pub def docStrEq(doc: JsonDoc, idx: Int, want: String): Bool =
-    if (idx < 0 || idx >= doc.nodeCount) false
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        let wLen = strLen(want);
-        if (tag == TAG_STR_SRC()) {
-            unpackStrLen(w) == wLen && immBytesEqStrAt(doc.src, unpackStrOff(w), want)
-        } else if (tag == TAG_STR_ARENA()) {
-            arenaEqStrAt(doc.arena, unpackStrOff(w), unpackStrLen(w), want)
-        } else if (tag == TAG_STR_BIG()) {
-            let pidx = unpackPoolIdx(w);
-            let off = vecAt(doc.nums, pidx);
-            let taggedLen = vecAt(doc.nums, pidx + 1);
-            let slen = taggedLen >>> 1;
-            if (slen != wLen) false
-            else if ((taggedLen & 1) != 0) arenaEqStrAt(doc.arena, off, slen, want)
-            else immBytesEqStrAt(doc.src, off, want)
-        } else false
-    }
+  if (idx < 0 || idx >= doc.nodeCount) false
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    let wLen = strLen(want);
+    if (tag == TAG_STR_SRC()) {
+      unpackStrLen(w) == wLen && immBytesEqStrAt(doc.src, unpackStrOff(w), want)
+    } else if (tag == TAG_STR_ARENA()) {
+      arenaEqStrAt(doc.arena, unpackStrOff(w), unpackStrLen(w), want)
+    } else if (tag == TAG_STR_BIG()) {
+      let pidx = unpackPoolIdx(w);
+      let off = vecAt(doc.nums, pidx);
+      let taggedLen = vecAt(doc.nums, pidx + 1);
+      let slen = taggedLen >>> 1;
+      if (slen != wLen) false
+      else if ((taggedLen & 1) != 0) arenaEqStrAt(doc.arena, off, slen, want)
+      else immBytesEqStrAt(doc.src, off, want)
+    } else false
+  }
 
 /// Return the tape index of element `want` (`0`-based) inside array node `arrIdx`, or `None`.
 pub def docArrayAt(doc: JsonDoc, arrIdx: Int, want: Int): Option Int =
-    if (want < 0 || arrIdx < 0 || arrIdx >= doc.nodeCount) None
+  if (want < 0 || arrIdx < 0 || arrIdx >= doc.nodeCount) None
+  else {
+    let w = arrayGet(doc.nodes, arrIdx);
+    if (nodeTag(w) != TAG_ARRAY()) None
+    else if (want >= unpackContainerCount(w)) None
     else {
-        let w = arrayGet(doc.nodes, arrIdx);
-        if (nodeTag(w) != TAG_ARRAY()) None
-        else if (want >= unpackContainerCount(w)) None
-        else {
-            let endIdx = unpackContainerEnd(w);
-            let hit = for (p = arrIdx + 1, i = 0) {
-                if (p < endIdx) {
-                    if (i == want) p else continue(docNodeEnd(doc, p), i + 1)
-                } else -1
-            };
-            if (hit >= 0) Some(hit) else None
-        }
+      let endIdx = unpackContainerEnd(w);
+      let hit = for (p = arrIdx + 1, i = 0) {
+        if (p < endIdx) {
+          if (i == want) p else continue(docNodeEnd(doc, p), i + 1)
+        } else -1
+      };
+      if (hit >= 0) Some(hit) else None
     }
+  }
 
 /// Find the value tape index associated with `key` inside object node `objIdx`.
 pub def docObjectFind(doc: JsonDoc, objIdx: Int, key: String): Option Int =
-    if (objIdx < 0 || objIdx >= doc.nodeCount) None
+  if (objIdx < 0 || objIdx >= doc.nodeCount) None
+  else {
+    let w = arrayGet(doc.nodes, objIdx);
+    if (nodeTag(w) != TAG_OBJECT()) None
     else {
-        let w = arrayGet(doc.nodes, objIdx);
-        if (nodeTag(w) != TAG_OBJECT()) None
-        else {
-            let endIdx = unpackContainerEnd(w);
-            let hit = for (p = objIdx + 1) {
-                if (p + 1 < endIdx) {
-                    let vIdx = p + 1;
-                    if (docStrEq(doc, p, key)) vIdx
-                    else continue(docNodeEnd(doc, vIdx))
-                } else -1
-            };
-            if (hit >= 0) Some(hit) else None
-        }
+      let endIdx = unpackContainerEnd(w);
+      let hit = for (p = objIdx + 1) {
+        if (p + 1 < endIdx) {
+          let vIdx = p + 1;
+          if (docStrEq(doc, p, key)) vIdx
+          else continue(docNodeEnd(doc, vIdx))
+        } else -1
+      };
+      if (hit >= 0) Some(hit) else None
     }
+  }
 
 /// Materialize the subtree at `idx` into a `std.codec.Value`.
 pub def docNodeToValue(doc: JsonDoc, idx: Int): Value =
-    if (idx < 0 || idx >= doc.nodeCount) VNull
-    else {
-        let w = arrayGet(doc.nodes, idx);
-        let tag = nodeTag(w);
-        if (tag == TAG_NULL()) VNull
-        else if (tag == TAG_FALSE()) VBool(false)
-        else if (tag == TAG_TRUE()) VBool(true)
-        else if (tag == TAG_INT_INL()) VInt(unpackIntInl(w))
-        else if (tag == TAG_INT_POOL()) VInt(vecAt(doc.nums, unpackPoolIdx(w)))
-        else if (tag == TAG_FLOAT_POOL()) VFloat(bits64ToFloat(vecAt(doc.nums, unpackPoolIdx(w))))
-        else if (tag == TAG_ARRAY()) {
-            let endIdx = unpackContainerEnd(w);
-            let rev = for (p = idx + 1, acc = Nil) {
-                if (p < endIdx) {
-                    let v = docNodeToValue(doc, p);
-                    continue(docNodeEnd(doc, p), Cons(v, acc))
-                } else acc
-            };
-            VArr(listRev(rev))
-        } else if (tag == TAG_OBJECT()) {
-            let endIdx = unpackContainerEnd(w);
-            let rev = for (p = idx + 1, acc = Nil) {
-                if (p + 1 < endIdx) {
-                    let k = docStr(doc, p);
-                    let vIdx = p + 1;
-                    let v = docNodeToValue(doc, vIdx);
-                    continue(docNodeEnd(doc, vIdx), Cons((k, v), acc))
-                } else acc
-            };
-            VObj(listRev(rev))
-        } else VStr(docStr(doc, idx))
-    }
+  if (idx < 0 || idx >= doc.nodeCount) VNull
+  else {
+    let w = arrayGet(doc.nodes, idx);
+    let tag = nodeTag(w);
+    if (tag == TAG_NULL()) VNull
+    else if (tag == TAG_FALSE()) VBool(false)
+    else if (tag == TAG_TRUE()) VBool(true)
+    else if (tag == TAG_INT_INL()) VInt(unpackIntInl(w))
+    else if (tag == TAG_INT_POOL()) VInt(vecAt(doc.nums, unpackPoolIdx(w)))
+    else if (tag == TAG_FLOAT_POOL()) VFloat(bits64ToFloat(vecAt(doc.nums, unpackPoolIdx(w))))
+    else if (tag == TAG_ARRAY()) {
+      let endIdx = unpackContainerEnd(w);
+      let rev = for (p = idx + 1, acc = Nil) {
+        if (p < endIdx) {
+          let v = docNodeToValue(doc, p);
+          continue(docNodeEnd(doc, p), Cons(v, acc))
+        } else acc
+      };
+      VArr(listRev(rev))
+    } else if (tag == TAG_OBJECT()) {
+      let endIdx = unpackContainerEnd(w);
+      let rev = for (p = idx + 1, acc = Nil) {
+        if (p + 1 < endIdx) {
+          let k = docStr(doc, p);
+          let vIdx = p + 1;
+          let v = docNodeToValue(doc, vIdx);
+          continue(docNodeEnd(doc, vIdx), Cons((k, v), acc))
+        } else acc
+      };
+      VObj(listRev(rev))
+    } else VStr(docStr(doc, idx))
+  }
 
 /// Materialize the entire `JsonDoc` into a `std.codec.Value`.
 pub def docToValue(doc: JsonDoc): Value =
-    if (doc.nodeCount <= 0) VNull else docNodeToValue(doc, 0)
+  if (doc.nodeCount <= 0) VNull else docNodeToValue(doc, 0)

@@ -13,23 +13,23 @@ use sys.proc.{exit}
 use json.doc.{parseDocResult}
 
 def main(): Void = {
-    let rawRes =
-        if (argCount() >= 2) {
-            match readFileBytes(argAt(1)) {
-                Ok(b) -> Ok(bytesFreeze(b)),
-                Err(e) -> Err(e),
-            }
-        } else {
-            match readStdinAll() {
-                Ok(s) -> Ok(immBytesFromString(s)),
-                Err(e) -> Err(e),
-            }
-        };
-    match rawRes {
-        Err(_) -> exit(1),
-        Ok(raw) -> match parseDocResult(raw) {
-            Ok(_) -> exit(0),
-            Err(_) -> exit(1),
-        },
-    }
+  let rawRes =
+    if (argCount() >= 2) {
+      match readFileBytes(argAt(1)) {
+        Ok(b) -> Ok(bytesFreeze(b)),
+        Err(e) -> Err(e),
+      }
+    } else {
+      match readStdinAll() {
+        Ok(s) -> Ok(immBytesFromString(s)),
+        Err(e) -> Err(e),
+      }
+    };
+  match rawRes {
+    Err(_) -> exit(1),
+    Ok(raw) -> match parseDocResult(raw) {
+      Ok(_) -> exit(0),
+      Err(_) -> exit(1),
+    },
+  }
 }

@@ -6,22 +6,22 @@
 /// long-string scanning, and Z3-verified UTF-8, surrogate, hex, bounds, and 64-bit bit-packing kernels.
 use std.bits.{trailingZeros}
 use std.bytes.{
-    Bytes, ImmBytes, bytesLen, bytesPushByte, bytesPushImmSlice,
-    immBytesLen, immBytesGet, immBytesReadI64Le, immBytesFromString, immBytesSliceToString
+  Bytes, ImmBytes, bytesLen, bytesPushByte, bytesPushImmSlice,
+  immBytesLen, immBytesGet, immBytesReadI64Le, immBytesFromString, immBytesSliceToString
 }
 use std.eff.{Fail, runFail}
 use std.result.{Result, Ok, Err}
 use std.simd.{
-    U8x16, splat, maskRaw, anyNonZero,
-    simdLoadImmBytes, simdLoadImmBytes4x16, simdU8x16Bitmask,
-    (==~), (!=~), (>=~)
+  U8x16, splat, maskRaw, anyNonZero,
+  simdLoadImmBytes, simdLoadImmBytes4x16, simdU8x16Bitmask,
+  (==~), (!=~), (>=~)
 }
 use std.str.{intToStr, parseFloat}
 use json.doc_tape.{
-    TapeAux, JsonDoc,
-    auxNew, allocInitialNodes, allocMaxNodes, makeDoc, arenaPushUtf8,
-    encodeIntWord, encodeFloatWord, encodeStrSrcWord, encodeStrArenaWord,
-    canPackStr, packStrNode, canPackContainer, packContainer, packIntInl
+  TapeAux, JsonDoc,
+  auxNew, allocInitialNodes, allocMaxNodes, makeDoc, arenaPushUtf8,
+  encodeIntWord, encodeFloatWord, encodeStrSrcWord, encodeStrArenaWord,
+  canPackStr, packStrNode, canPackContainer, packContainer, packIntInl
 }
 
 // ── Error Codes (Pure Zero-Allocation Internal Error Reporting) ──────────────
@@ -52,41 +52,41 @@ def ERR_TAPE_CAP(): Int = -23
 def ERR_NEED_GROW(): Int = -24
 
 def errorMessage(code: Int, maxDepth: Int): String =
-    if (code == ERR_EMPTY()) "empty JSON document"
-    else if (code == ERR_TRAILING()) "trailing tokens after JSON root value"
-    else if (code == ERR_DEPTH()) "JSON nesting depth exceeds " + intToStr(maxDepth)
-    else if (code == ERR_UNEXPECTED()) "unexpected byte in JSON value"
-    else if (code == ERR_UNTERM_STR()) "unterminated JSON string"
-    else if (code == ERR_CTRL_STR()) "unescaped control character in JSON string"
-    else if (code == ERR_INVALID_ESC()) "invalid escape character in JSON string"
-    else if (code == ERR_BAD_HEX()) "invalid hex digit in \\uXXXX escape"
-    else if (code == ERR_BAD_SURROGATE()) "unpaired or invalid UTF-16 surrogate in JSON string"
-    else if (code == ERR_BAD_UTF8()) "invalid UTF-8 sequence in JSON string"
-    else if (code == ERR_BAD_NUM()) "invalid JSON number"
-    else if (code == ERR_LEADING_ZERO()) "leading zero in JSON number"
-    else if (code == ERR_INT_OVERFLOW()) "64-bit JSON integer overflow"
-    else if (code == ERR_NONFINITE()) "non-finite JSON number"
-    else if (code == ERR_BAD_LITERAL()) "invalid JSON literal"
-    else if (code == ERR_UNTERM_ARR()) "unterminated JSON array"
-    else if (code == ERR_TRAILING_COMMA()) "trailing comma in JSON container"
-    else if (code == ERR_ARR_SEP()) "expected ',' or ']' in JSON array"
-    else if (code == ERR_UNTERM_OBJ()) "unterminated JSON object"
-    else if (code == ERR_OBJ_KEY()) "expected string key in JSON object"
-    else if (code == ERR_OBJ_COLON()) "expected ':' after JSON object key"
-    else if (code == ERR_OBJ_SEP()) "expected ',' or '}' in JSON object"
-    else if (code == ERR_TAPE_CAP()) "JSON container exceeds tape capacity"
-    else "invalid JSON"
+  if (code == ERR_EMPTY()) "empty JSON document"
+  else if (code == ERR_TRAILING()) "trailing tokens after JSON root value"
+  else if (code == ERR_DEPTH()) "JSON nesting depth exceeds " + intToStr(maxDepth)
+  else if (code == ERR_UNEXPECTED()) "unexpected byte in JSON value"
+  else if (code == ERR_UNTERM_STR()) "unterminated JSON string"
+  else if (code == ERR_CTRL_STR()) "unescaped control character in JSON string"
+  else if (code == ERR_INVALID_ESC()) "invalid escape character in JSON string"
+  else if (code == ERR_BAD_HEX()) "invalid hex digit in \\uXXXX escape"
+  else if (code == ERR_BAD_SURROGATE()) "unpaired or invalid UTF-16 surrogate in JSON string"
+  else if (code == ERR_BAD_UTF8()) "invalid UTF-8 sequence in JSON string"
+  else if (code == ERR_BAD_NUM()) "invalid JSON number"
+  else if (code == ERR_LEADING_ZERO()) "leading zero in JSON number"
+  else if (code == ERR_INT_OVERFLOW()) "64-bit JSON integer overflow"
+  else if (code == ERR_NONFINITE()) "non-finite JSON number"
+  else if (code == ERR_BAD_LITERAL()) "invalid JSON literal"
+  else if (code == ERR_UNTERM_ARR()) "unterminated JSON array"
+  else if (code == ERR_TRAILING_COMMA()) "trailing comma in JSON container"
+  else if (code == ERR_ARR_SEP()) "expected ',' or ']' in JSON array"
+  else if (code == ERR_UNTERM_OBJ()) "unterminated JSON object"
+  else if (code == ERR_OBJ_KEY()) "expected string key in JSON object"
+  else if (code == ERR_OBJ_COLON()) "expected ':' after JSON object key"
+  else if (code == ERR_OBJ_SEP()) "expected ',' or '}' in JSON object"
+  else if (code == ERR_TAPE_CAP()) "JSON container exceeds tape capacity"
+  else "invalid JSON"
 
 // ── Z3-Verified RFC 8259 Classification, SWAR, UTF-8 & Arithmetic Kernels ────
 
 /// Verified RFC 8259 §2 whitespace predicate (strictly SP, HT, LF, CR).
 pub verified def isJsonWs(b: Int): Bool
-    ensures r -> r <==> (b == 32 || b == 9 || b == 10 || b == 13)
+  ensures r -> r <==> (b == 32 || b == 9 || b == 10 || b == 13)
 = b == 32 || b == 9 || b == 10 || b == 13
 
 /// Verified safe unescaped printable-ASCII JSON string byte predicate (`0x20..0x7F`, not `"` or `\`).
 pub verified def isSafeAsciiStrByte(b: Int): Bool
-    ensures r -> r <==> (b >= 32 && b < 128 && b != 34 && b != 92)
+  ensures r -> r <==> (b >= 32 && b < 128 && b != 34 && b != 92)
 = b >= 32 && b < 128 && b != 34 && b != 92
 
 /// Verified 8-byte SWAR JSON string classifier on a little-endian 64-bit word `w`.
@@ -94,461 +94,461 @@ pub verified def isSafeAsciiStrByte(b: Int): Bool
 /// Proves exact soundness & completeness: `mask == 0` iff all 8 bytes satisfy `isSafeAsciiStrByte`;
 /// when `mask != 0`, the lowest set bit lies in the exact first non-safe byte lane (`trailingZeros(mask) >>> 3`).
 pub verified def swarSpecialMask8(w: Int): Int
-    ensures mask ->
-    ((mask == 0) <==> (
-        isSafeAsciiStrByte(w & 255)
-        && isSafeAsciiStrByte((w >>> 8) & 255)
-        && isSafeAsciiStrByte((w >>> 16) & 255)
-        && isSafeAsciiStrByte((w >>> 24) & 255)
-        && isSafeAsciiStrByte((w >>> 32) & 255)
-        && isSafeAsciiStrByte((w >>> 40) & 255)
-        && isSafeAsciiStrByte((w >>> 48) & 255)
-        && isSafeAsciiStrByte((w >>> 56) & 255)
-    ))
-    && ((!isSafeAsciiStrByte(w & 255)) ==> ((mask & 255) == 128))
-    && ((isSafeAsciiStrByte(w & 255) && !isSafeAsciiStrByte((w >>> 8) & 255)) ==> ((mask & 65535) == 32768))
-    = {
-        let highMask = ~9187201950435737471;
-        let lo = w & 9187201950435737471;
-        let highOrCtrl = (w | (lo - 2314885530818453536)) & highMask;
-        let qx = w ^ 2459565876494606882;
-        let hasQuote = (qx - 72340172838076673) & (~qx) & highMask;
-        let bx = w ^ 6655295901103053916;
-        let hasSlash = (bx - 72340172838076673) & (~bx) & highMask;
-        highOrCtrl | hasQuote | hasSlash
-    }
+  ensures mask ->
+  ((mask == 0) <==> (
+    isSafeAsciiStrByte(w & 255)
+    && isSafeAsciiStrByte((w >>> 8) & 255)
+    && isSafeAsciiStrByte((w >>> 16) & 255)
+    && isSafeAsciiStrByte((w >>> 24) & 255)
+    && isSafeAsciiStrByte((w >>> 32) & 255)
+    && isSafeAsciiStrByte((w >>> 40) & 255)
+    && isSafeAsciiStrByte((w >>> 48) & 255)
+    && isSafeAsciiStrByte((w >>> 56) & 255)
+  ))
+  && ((!isSafeAsciiStrByte(w & 255)) ==> ((mask & 255) == 128))
+  && ((isSafeAsciiStrByte(w & 255) && !isSafeAsciiStrByte((w >>> 8) & 255)) ==> ((mask & 65535) == 32768))
+  = {
+    let highMask = ~9187201950435737471;
+    let lo = w & 9187201950435737471;
+    let highOrCtrl = (w | (lo - 2314885530818453536)) & highMask;
+    let qx = w ^ 2459565876494606882;
+    let hasQuote = (qx - 72340172838076673) & (~qx) & highMask;
+    let bx = w ^ 6655295901103053916;
+    let hasSlash = (bx - 72340172838076673) & (~bx) & highMask;
+    highOrCtrl | hasQuote | hasSlash
+  }
 
 /// Verified ASCII hex digit decoder returning `0..15`, or `-1` on invalid byte.
 pub verified def hexVal(b: Int): Int
-    ensures r ->
-    r >= -1 && r <= 15
-    && ((b >= 48 && b <= 57) ==> r == b - 48)
-    && ((b >= 65 && b <= 70) ==> r == b - 55)
-    && ((b >= 97 && b <= 102) ==> r == b - 87)
-    && ((b < 48 || (b > 57 && b < 65) || (b > 70 && b < 97) || b > 102) ==> r == -1)
-    = if (b >= 48 && b <= 57) b - 48
-    else if (b >= 65 && b <= 70) b - 55
-    else if (b >= 97 && b <= 102) b - 87
-    else -1
+  ensures r ->
+  r >= -1 && r <= 15
+  && ((b >= 48 && b <= 57) ==> r == b - 48)
+  && ((b >= 65 && b <= 70) ==> r == b - 55)
+  && ((b >= 97 && b <= 102) ==> r == b - 87)
+  && ((b < 48 || (b > 57 && b < 65) || (b > 70 && b < 97) || b > 102) ==> r == -1)
+  = if (b >= 48 && b <= 57) b - 48
+  else if (b >= 65 && b <= 70) b - 55
+  else if (b >= 97 && b <= 102) b - 87
+  else -1
 
 /// Verified UTF-16 high surrogate predicate (`0xD800..0xDBFF`).
 pub verified def isHighSurrogate(cp: Int): Bool
-    ensures r -> r <==> (cp >= 55296 && cp <= 56319)
+  ensures r -> r <==> (cp >= 55296 && cp <= 56319)
 = cp >= 55296 && cp <= 56319
 
 /// Verified UTF-16 low surrogate predicate (`0xDC00..0xDFFF`).
 pub verified def isLowSurrogate(cp: Int): Bool
-    ensures r -> r <==> (cp >= 56320 && cp <= 57343)
+  ensures r -> r <==> (cp >= 56320 && cp <= 57343)
 = cp >= 56320 && cp <= 57343
 
 /// Verified UTF-16 surrogate pair combination into a supplementary Unicode scalar value (`U+10000..U+10FFFF`).
 pub verified def combineSurrogates(hi: Int, lo: Int): Int
-    requires isHighSurrogate(hi) && isLowSurrogate(lo)
-    ensures cp ->
-    cp >= 65536 && cp <= 1114111
-    && cp == 65536 + ((hi - 55296) << 10) + (lo - 56320)
-    = 65536 + ((hi - 55296) << 10) + (lo - 56320)
+  requires isHighSurrogate(hi) && isLowSurrogate(lo)
+  ensures cp ->
+  cp >= 65536 && cp <= 1114111
+  && cp == 65536 + ((hi - 55296) << 10) + (lo - 56320)
+  = 65536 + ((hi - 55296) << 10) + (lo - 56320)
 
 /// Verified UTF-8 continuation byte predicate (`0x80..0xBF`).
 pub verified def isUtf8Cont(b: Int): Bool
-    ensures r -> r <==> (b >= 128 && b <= 191)
+  ensures r -> r <==> (b >= 128 && b <= 191)
 = b >= 128 && b <= 191
 
 /// Verified RFC 3629 2-byte UTF-8 sequence predicate (rejects overlong `0xC0..0xC1`).
 pub verified def utf8SeqValid2(b0: Int, b1: Int): Bool
-    ensures r -> r <==> (b0 >= 194 && b0 <= 223 && isUtf8Cont(b1))
+  ensures r -> r <==> (b0 >= 194 && b0 <= 223 && isUtf8Cont(b1))
 = b0 >= 194 && b0 <= 223 && isUtf8Cont(b1)
 
 /// Verified RFC 3629 3-byte UTF-8 sequence predicate (rejects overlong and UTF-16 surrogates `U+D800..U+DFFF`).
 pub verified def utf8SeqValid3(b0: Int, b1: Int, b2: Int): Bool
-    ensures r ->
-    r <==> (
-        isUtf8Cont(b2)
-        && (
-            (b0 == 224 && b1 >= 160 && b1 <= 191)
-            || (((b0 >= 225 && b0 <= 236) || (b0 >= 238 && b0 <= 239)) && isUtf8Cont(b1))
-            || (b0 == 237 && b1 >= 128 && b1 <= 159)
-        )
+  ensures r ->
+  r <==> (
+    isUtf8Cont(b2)
+    && (
+      (b0 == 224 && b1 >= 160 && b1 <= 191)
+      || (((b0 >= 225 && b0 <= 236) || (b0 >= 238 && b0 <= 239)) && isUtf8Cont(b1))
+      || (b0 == 237 && b1 >= 128 && b1 <= 159)
     )
-    = isUtf8Cont(b2) && (
-        (b0 == 224 && b1 >= 160 && b1 <= 191)
-        || (((b0 >= 225 && b0 <= 236) || (b0 >= 238 && b0 <= 239)) && isUtf8Cont(b1))
-        || (b0 == 237 && b1 >= 128 && b1 <= 159)
-    )
+  )
+  = isUtf8Cont(b2) && (
+    (b0 == 224 && b1 >= 160 && b1 <= 191)
+    || (((b0 >= 225 && b0 <= 236) || (b0 >= 238 && b0 <= 239)) && isUtf8Cont(b1))
+    || (b0 == 237 && b1 >= 128 && b1 <= 159)
+  )
 
 /// Verified RFC 3629 4-byte UTF-8 sequence predicate (rejects overlong and `> U+10FFFF`).
 pub verified def utf8SeqValid4(b0: Int, b1: Int, b2: Int, b3: Int): Bool
-    ensures r ->
-    r <==> (
-        isUtf8Cont(b2)
-        && isUtf8Cont(b3)
-        && (
-            (b0 == 240 && b1 >= 144 && b1 <= 191)
-            || (b0 >= 241 && b0 <= 243 && isUtf8Cont(b1))
-            || (b0 == 244 && b1 >= 128 && b1 <= 143)
-        )
+  ensures r ->
+  r <==> (
+    isUtf8Cont(b2)
+    && isUtf8Cont(b3)
+    && (
+      (b0 == 240 && b1 >= 144 && b1 <= 191)
+      || (b0 >= 241 && b0 <= 243 && isUtf8Cont(b1))
+      || (b0 == 244 && b1 >= 128 && b1 <= 143)
     )
-    = isUtf8Cont(b2) && isUtf8Cont(b3) && (
-        (b0 == 240 && b1 >= 144 && b1 <= 191)
-        || (b0 >= 241 && b0 <= 243 && isUtf8Cont(b1))
-        || (b0 == 244 && b1 >= 128 && b1 <= 143)
-    )
+  )
+  = isUtf8Cont(b2) && isUtf8Cont(b3) && (
+    (b0 == 240 && b1 >= 144 && b1 <= 191)
+    || (b0 >= 241 && b0 <= 243 && isUtf8Cont(b1))
+    || (b0 == 244 && b1 >= 128 && b1 <= 143)
+  )
 
 /// Verified IEEE-754 non-finite (`NaN` / `±Inf`) bit predicate.
 pub verified def isNonFiniteDocFloat(f: Float): Bool = {
-    let bits = floatToBits64(f);
-    let expMask = 2047 << 52;
-    (bits & expMask) == expMask
+  let bits = floatToBits64(f);
+  let expMask = 2047 << 52;
+  (bits & expMask) == expMask
 }
 
 /// Verified overflow-free decimal digit accumulation check against a positive upper `limit`.
 pub verified def i64CanAddDigit(acc: Int, d: Int, limit: Int): Bool
-    requires acc >= 0 && d >= 0 && d <= 9 && limit >= 0
-    ensures ok ->
-    (ok <==> (acc < limit / 10 || (acc == limit / 10 && d <= limit % 10)))
-    && (ok ==> (acc * 10 + d >= 0 && acc * 10 + d <= limit))
-    = acc < limit / 10 || (acc == limit / 10 && d <= limit % 10)
+  requires acc >= 0 && d >= 0 && d <= 9 && limit >= 0
+  ensures ok ->
+  (ok <==> (acc < limit / 10 || (acc == limit / 10 && d <= limit % 10)))
+  && (ok ==> (acc * 10 + d >= 0 && acc * 10 + d <= limit))
+  = acc < limit / 10 || (acc == limit / 10 && d <= limit % 10)
 
 // ── SIMD Whitespace & Long-String Scanning ───────────────────────────────────
 
 def skipWsSlow(src: ImmBytes, len: Int, pos: Int): Int =
-    for (p = pos) {
-        if (p + 16 <= len) {
-            let v: U8x16 = simdLoadImmBytes(src, p);
-            let nonWs = (v !=~ 32) & (v !=~ 10) & (v !=~ 13) & (v !=~ 9);
-            let mask = simdU8x16Bitmask(nonWs);
-            if (mask != 0) p + trailingZeros(mask)
-            else continue(p + 16)
-        } else if (p < len && isJsonWs(immBytesGet(src, p))) {
-            continue(p + 1)
-        } else p
-    }
+  for (p = pos) {
+    if (p + 16 <= len) {
+      let v: U8x16 = simdLoadImmBytes(src, p);
+      let nonWs = (v !=~ 32) & (v !=~ 10) & (v !=~ 13) & (v !=~ 9);
+      let mask = simdU8x16Bitmask(nonWs);
+      if (mask != 0) p + trailingZeros(mask)
+      else continue(p + 16)
+    } else if (p < len && isJsonWs(immBytesGet(src, p))) {
+      continue(p + 1)
+    } else p
+  }
 
 def skipWs(src: ImmBytes, len: Int, pos: Int): Int =
-    if (pos >= len) pos
-    else {
-        let b = immBytesGet(src, pos);
-        if (b > 32) pos
-        else if (isJsonWs(b)) {
-            let p1 = pos + 1;
-            if (p1 < len && immBytesGet(src, p1) > 32) p1
-            else skipWsSlow(src, len, p1)
-        } else pos
-    }
+  if (pos >= len) pos
+  else {
+    let b = immBytesGet(src, pos);
+    if (b > 32) pos
+    else if (isJsonWs(b)) {
+      let p1 = pos + 1;
+      if (p1 < len && immBytesGet(src, p1) > 32) p1
+      else skipWsSlow(src, len, p1)
+    } else pos
+  }
 
 /// 64-byte (`4 x U8x16`) + 16-byte SIMD scan for the first special string byte
 /// (`"`, `\`, `< 32`, or `>= 128`) starting at `pos`.
 def scanStringLongSimd(src: ImmBytes, len: Int, pos: Int): Int = {
-    let v32: U8x16 = splat(32);
-    for (p = pos) {
-        if (p + 64 <= len) {
-            let (v0, v1, v2, v3) = simdLoadImmBytes4x16(src, p);
-            let m0 = (v0 ==~ 34) | (v0 ==~ 92) | ((v0 - v32) >=~ 96);
-            let m1 = (v1 ==~ 34) | (v1 ==~ 92) | ((v1 - v32) >=~ 96);
-            let m2 = (v2 ==~ 34) | (v2 ==~ 92) | ((v2 - v32) >=~ 96);
-            let m3 = (v3 ==~ 34) | (v3 ==~ 92) | ((v3 - v32) >=~ 96);
-            let anySp = m0 | m1 | m2 | m3;
-            if (!anyNonZero(maskRaw(anySp))) continue(p + 64)
-            else {
-                let b0 = simdU8x16Bitmask(m0);
-                if (b0 != 0) p + trailingZeros(b0)
-                else {
-                    let b1 = simdU8x16Bitmask(m1);
-                    if (b1 != 0) p + 16 + trailingZeros(b1)
-                    else {
-                        let b2 = simdU8x16Bitmask(m2);
-                        if (b2 != 0) p + 32 + trailingZeros(b2)
-                        else p + 48 + trailingZeros(simdU8x16Bitmask(m3))
-                    }
-                }
-            }
-        } else if (p + 16 <= len) {
-            let v: U8x16 = simdLoadImmBytes(src, p);
-            let sp = (v ==~ 34) | (v ==~ 92) | ((v - v32) >=~ 96);
-            if (!anyNonZero(maskRaw(sp))) continue(p + 16)
-            else p + trailingZeros(simdU8x16Bitmask(sp))
-        } else if (p < len) {
-            let c = immBytesGet(src, p);
-            if (isSafeAsciiStrByte(c)) continue(p + 1)
-            else p
-        } else p
-    }
+  let v32: U8x16 = splat(32);
+  for (p = pos) {
+    if (p + 64 <= len) {
+      let (v0, v1, v2, v3) = simdLoadImmBytes4x16(src, p);
+      let m0 = (v0 ==~ 34) | (v0 ==~ 92) | ((v0 - v32) >=~ 96);
+      let m1 = (v1 ==~ 34) | (v1 ==~ 92) | ((v1 - v32) >=~ 96);
+      let m2 = (v2 ==~ 34) | (v2 ==~ 92) | ((v2 - v32) >=~ 96);
+      let m3 = (v3 ==~ 34) | (v3 ==~ 92) | ((v3 - v32) >=~ 96);
+      let anySp = m0 | m1 | m2 | m3;
+      if (!anyNonZero(maskRaw(anySp))) continue(p + 64)
+      else {
+        let b0 = simdU8x16Bitmask(m0);
+        if (b0 != 0) p + trailingZeros(b0)
+        else {
+          let b1 = simdU8x16Bitmask(m1);
+          if (b1 != 0) p + 16 + trailingZeros(b1)
+          else {
+            let b2 = simdU8x16Bitmask(m2);
+            if (b2 != 0) p + 32 + trailingZeros(b2)
+            else p + 48 + trailingZeros(simdU8x16Bitmask(m3))
+          }
+        }
+      }
+    } else if (p + 16 <= len) {
+      let v: U8x16 = simdLoadImmBytes(src, p);
+      let sp = (v ==~ 34) | (v ==~ 92) | ((v - v32) >=~ 96);
+      if (!anyNonZero(maskRaw(sp))) continue(p + 16)
+      else p + trailingZeros(simdU8x16Bitmask(sp))
+    } else if (p < len) {
+      let c = immBytesGet(src, p);
+      if (isSafeAsciiStrByte(c)) continue(p + 1)
+      else p
+    } else p
+  }
 }
 
 /// Tail continuation for strings >= 8 bytes or within 8 bytes of EOF:
 /// tries one more 8-byte SWAR chunk, then escalates to 64-byte SIMD `scanStringLongSimd`.
 def scanStringEndTail(src: ImmBytes, len: Int, pos: Int): Int =
-    if (pos + 8 <= len) {
-        let m1 = swarSpecialMask8(immBytesReadI64Le(src, pos));
-        if (m1 != 0) pos + (trailingZeros(m1) >>> 3)
-        else scanStringLongSimd(src, len, pos + 8)
-    } else {
-        for (q = pos) {
-            if (q < len && isSafeAsciiStrByte(immBytesGet(src, q))) continue(q + 1) else q
-        }
+  if (pos + 8 <= len) {
+    let m1 = swarSpecialMask8(immBytesReadI64Le(src, pos));
+    if (m1 != 0) pos + (trailingZeros(m1) >>> 3)
+    else scanStringLongSimd(src, len, pos + 8)
+  } else {
+    for (q = pos) {
+      if (q < len && isSafeAsciiStrByte(immBytesGet(src, q))) continue(q + 1) else q
     }
+  }
 
 /// Fast 8-byte SWAR scan for short strings (1 load for <= 7B, 2 loads for <= 15B),
 /// seamlessly escalating to 64-byte NEON/AVX2 `scanStringLongSimd` for long strings.
 def scanStringEndFast(src: ImmBytes, len: Int, strStart: Int): Int =
-    if (strStart + 8 <= len) {
-        let m0 = swarSpecialMask8(immBytesReadI64Le(src, strStart));
-        if (m0 != 0) strStart + (trailingZeros(m0) >>> 3)
-        else scanStringEndTail(src, len, strStart + 8)
-    } else scanStringEndTail(src, len, strStart)
+  if (strStart + 8 <= len) {
+    let m0 = swarSpecialMask8(immBytesReadI64Le(src, strStart));
+    if (m0 != 0) strStart + (trailingZeros(m0) >>> 3)
+    else scanStringEndTail(src, len, strStart + 8)
+  } else scanStringEndTail(src, len, strStart)
 
 // ── Cold Paths: Strict UTF-8, Escaped Strings & Slow Numbers ─────────────────
 
 def validateUtf8At(src: ImmBytes, len: Int, pos: Int): Int = {
-    let b0 = immBytesGet(src, pos);
-    if (b0 >= 194 && b0 <= 223) {
-        if (pos + 2 <= len && utf8SeqValid2(b0, immBytesGet(src, pos + 1))) pos + 2
-        else ERR_BAD_UTF8()
-    } else if (b0 >= 224 && b0 <= 239) {
-        if (pos + 3 <= len && utf8SeqValid3(b0, immBytesGet(src, pos + 1), immBytesGet(src, pos + 2))) pos + 3
-        else ERR_BAD_UTF8()
-    } else if (b0 >= 240 && b0 <= 244) {
-        if (
-            pos + 4 <= len
-            && utf8SeqValid4(
-                b0,
-                immBytesGet(src, pos + 1),
-                immBytesGet(src, pos + 2),
-                immBytesGet(src, pos + 3)
-            )
-        ) pos + 4
-        else ERR_BAD_UTF8()
-    } else ERR_BAD_UTF8()
+  let b0 = immBytesGet(src, pos);
+  if (b0 >= 194 && b0 <= 223) {
+    if (pos + 2 <= len && utf8SeqValid2(b0, immBytesGet(src, pos + 1))) pos + 2
+    else ERR_BAD_UTF8()
+  } else if (b0 >= 224 && b0 <= 239) {
+    if (pos + 3 <= len && utf8SeqValid3(b0, immBytesGet(src, pos + 1), immBytesGet(src, pos + 2))) pos + 3
+    else ERR_BAD_UTF8()
+  } else if (b0 >= 240 && b0 <= 244) {
+    if (
+      pos + 4 <= len
+      && utf8SeqValid4(
+        b0,
+        immBytesGet(src, pos + 1),
+        immBytesGet(src, pos + 2),
+        immBytesGet(src, pos + 3)
+      )
+    ) pos + 4
+    else ERR_BAD_UTF8()
+  } else ERR_BAD_UTF8()
 }
 
 def parseHex4(src: ImmBytes, len: Int, pos: Int): Int =
-    if (pos + 4 > len) ERR_BAD_HEX()
-    else {
-        let d0 = hexVal(immBytesGet(src, pos));
-        let d1 = hexVal(immBytesGet(src, pos + 1));
-        let d2 = hexVal(immBytesGet(src, pos + 2));
-        let d3 = hexVal(immBytesGet(src, pos + 3));
-        if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) ERR_BAD_HEX()
-        else (d0 << 12) | (d1 << 8) | (d2 << 4) | d3
-    }
+  if (pos + 4 > len) ERR_BAD_HEX()
+  else {
+    let d0 = hexVal(immBytesGet(src, pos));
+    let d1 = hexVal(immBytesGet(src, pos + 1));
+    let d2 = hexVal(immBytesGet(src, pos + 2));
+    let d3 = hexVal(immBytesGet(src, pos + 3));
+    if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) ERR_BAD_HEX()
+    else (d0 << 12) | (d1 << 8) | (d2 << 4) | d3
+  }
 
 def parseStringArena(aux: TapeAux, len: Int, strStart: Int, firstEsc: Int): (Int, Int) = {
-    let src = aux.src;
-    let arena: Bytes = aux.arena;
-    let arenaStart = bytesLen(arena);
-    if (firstEsc > strStart) {
-        bytesPushImmSlice(arena, src, strStart, firstEsc - strStart)
-    };
-    let endPos = for (p = firstEsc, chunkStart = firstEsc) {
-        if (p >= len) ERR_UNTERM_STR()
+  let src = aux.src;
+  let arena: Bytes = aux.arena;
+  let arenaStart = bytesLen(arena);
+  if (firstEsc > strStart) {
+    bytesPushImmSlice(arena, src, strStart, firstEsc - strStart)
+  };
+  let endPos = for (p = firstEsc, chunkStart = firstEsc) {
+    if (p >= len) ERR_UNTERM_STR()
+    else {
+      let c = immBytesGet(src, p);
+      if (c == 34) {
+        if (p > chunkStart) bytesPushImmSlice(arena, src, chunkStart, p - chunkStart);
+        p + 1
+      } else if (c == 92) {
+        if (p > chunkStart) bytesPushImmSlice(arena, src, chunkStart, p - chunkStart);
+        let escPos = p + 1;
+        if (escPos >= len) ERR_UNTERM_STR()
         else {
-            let c = immBytesGet(src, p);
-            if (c == 34) {
-                if (p > chunkStart) bytesPushImmSlice(arena, src, chunkStart, p - chunkStart);
-                p + 1
-            } else if (c == 92) {
-                if (p > chunkStart) bytesPushImmSlice(arena, src, chunkStart, p - chunkStart);
-                let escPos = p + 1;
-                if (escPos >= len) ERR_UNTERM_STR()
-                else {
-                    let e = immBytesGet(src, escPos);
-                    if (e == 34) {
-                        bytesPushByte(arena, 34);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 92) {
-                        bytesPushByte(arena, 92);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 47) {
-                        bytesPushByte(arena, 47);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 98) {
-                        bytesPushByte(arena, 8);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 102) {
-                        bytesPushByte(arena, 12);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 110) {
-                        bytesPushByte(arena, 10);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 114) {
-                        bytesPushByte(arena, 13);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 116) {
-                        bytesPushByte(arena, 9);
-                        continue(escPos + 1, escPos + 1)
-                    } else if (e == 117) {
-                        let cp = parseHex4(src, len, escPos + 1);
-                        if (cp < 0) cp
-                        else {
-                            let afterU = escPos + 5;
-                            if (isHighSurrogate(cp)) {
-                                if (
-                                    afterU + 6 <= len
-                                    && immBytesGet(src, afterU) == 92
-                                    && immBytesGet(src, afterU + 1) == 117
-                                ) {
-                                    let lo = parseHex4(src, len, afterU + 2);
-                                    if (lo < 0) lo
-                                    else if (isLowSurrogate(lo)) {
-                                        arenaPushUtf8(aux, combineSurrogates(cp, lo));
-                                        continue(afterU + 6, afterU + 6)
-                                    } else ERR_BAD_SURROGATE()
-                                } else ERR_BAD_SURROGATE()
-                            } else if (isLowSurrogate(cp)) {
-                                ERR_BAD_SURROGATE()
-                            } else {
-                                arenaPushUtf8(aux, cp);
-                                continue(afterU, afterU)
-                            }
-                        }
-                    } else ERR_INVALID_ESC()
-                }
-            } else if (c < 32) {
-                ERR_CTRL_STR()
-            } else if (c >= 128) {
-                let nextP = validateUtf8At(src, len, p);
-                if (nextP < 0) nextP else continue(nextP, chunkStart)
-            } else {
-                continue(p + 1, chunkStart)
+          let e = immBytesGet(src, escPos);
+          if (e == 34) {
+            bytesPushByte(arena, 34);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 92) {
+            bytesPushByte(arena, 92);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 47) {
+            bytesPushByte(arena, 47);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 98) {
+            bytesPushByte(arena, 8);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 102) {
+            bytesPushByte(arena, 12);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 110) {
+            bytesPushByte(arena, 10);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 114) {
+            bytesPushByte(arena, 13);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 116) {
+            bytesPushByte(arena, 9);
+            continue(escPos + 1, escPos + 1)
+          } else if (e == 117) {
+            let cp = parseHex4(src, len, escPos + 1);
+            if (cp < 0) cp
+            else {
+              let afterU = escPos + 5;
+              if (isHighSurrogate(cp)) {
+                if (
+                  afterU + 6 <= len
+                  && immBytesGet(src, afterU) == 92
+                  && immBytesGet(src, afterU + 1) == 117
+                ) {
+                  let lo = parseHex4(src, len, afterU + 2);
+                  if (lo < 0) lo
+                  else if (isLowSurrogate(lo)) {
+                    arenaPushUtf8(aux, combineSurrogates(cp, lo));
+                    continue(afterU + 6, afterU + 6)
+                  } else ERR_BAD_SURROGATE()
+                } else ERR_BAD_SURROGATE()
+              } else if (isLowSurrogate(cp)) {
+                ERR_BAD_SURROGATE()
+              } else {
+                arenaPushUtf8(aux, cp);
+                continue(afterU, afterU)
+              }
             }
+          } else ERR_INVALID_ESC()
         }
-    };
-    if (endPos < 0) (endPos, 0)
-    else (endPos, encodeStrArenaWord(aux, arenaStart, bytesLen(arena) - arenaStart))
+      } else if (c < 32) {
+        ERR_CTRL_STR()
+      } else if (c >= 128) {
+        let nextP = validateUtf8At(src, len, p);
+        if (nextP < 0) nextP else continue(nextP, chunkStart)
+      } else {
+        continue(p + 1, chunkStart)
+      }
+    }
+  };
+  if (endPos < 0) (endPos, 0)
+  else (endPos, encodeStrArenaWord(aux, arenaStart, bytesLen(arena) - arenaStart))
 }
 
 def parseStringSlow(aux: TapeAux, len: Int, strStart: Int, curPos: Int): (Int, Int) = {
-    let src = aux.src;
-    for (p = curPos) {
-        if (p >= len) (ERR_UNTERM_STR(), 0)
-        else {
-            let c = immBytesGet(src, p);
-            if (c == 34) {
-                (p + 1, encodeStrSrcWord(aux, strStart, p - strStart))
-            } else if (c == 92) {
-                parseStringArena(aux, len, strStart, p)
-            } else if (c < 32) {
-                (ERR_CTRL_STR(), 0)
-            } else if (c >= 128) {
-                let nextP = validateUtf8At(src, len, p);
-                if (nextP < 0) (nextP, 0) else continue(nextP)
-            } else {
-                continue(scanStringEndFast(src, len, p + 1))
-            }
-        }
+  let src = aux.src;
+  for (p = curPos) {
+    if (p >= len) (ERR_UNTERM_STR(), 0)
+    else {
+      let c = immBytesGet(src, p);
+      if (c == 34) {
+        (p + 1, encodeStrSrcWord(aux, strStart, p - strStart))
+      } else if (c == 92) {
+        parseStringArena(aux, len, strStart, p)
+      } else if (c < 32) {
+        (ERR_CTRL_STR(), 0)
+      } else if (c >= 128) {
+        let nextP = validateUtf8At(src, len, p);
+        if (nextP < 0) (nextP, 0) else continue(nextP)
+      } else {
+        continue(scanStringEndFast(src, len, p + 1))
+      }
     }
+  }
 }
 
 def scanFloatSuffix(src: ImmBytes, len: Int, pos: Int): Int = {
-    let afterFrac =
-        if (pos < len && immBytesGet(src, pos) == 46) {
-            let fStart = pos + 1;
-            if (fStart >= len) ERR_BAD_NUM()
-            else {
-                let d0 = immBytesGet(src, fStart);
-                if (d0 < 48 || d0 > 57) ERR_BAD_NUM()
-                else for (p = fStart + 1) {
-                    if (p < len) {
-                        let c = immBytesGet(src, p);
-                        if (c >= 48 && c <= 57) continue(p + 1) else p
-                    } else p
-                }
-            }
-        } else pos;
-    if (afterFrac < 0) afterFrac
-    else if (afterFrac < len) {
-        let e = immBytesGet(src, afterFrac);
-        if (e == 101 || e == 69) {
-            let sPos = afterFrac + 1;
-            let dPos =
-                if (sPos < len && (immBytesGet(src, sPos) == 43 || immBytesGet(src, sPos) == 45)) sPos + 1
-                else sPos;
-            if (dPos >= len) ERR_BAD_NUM()
-            else {
-                let d0 = immBytesGet(src, dPos);
-                if (d0 < 48 || d0 > 57) ERR_BAD_NUM()
-                else for (p = dPos + 1) {
-                    if (p < len) {
-                        let c = immBytesGet(src, p);
-                        if (c >= 48 && c <= 57) continue(p + 1) else p
-                    } else p
-                }
-            }
-        } else afterFrac
+  let afterFrac =
+    if (pos < len && immBytesGet(src, pos) == 46) {
+      let fStart = pos + 1;
+      if (fStart >= len) ERR_BAD_NUM()
+      else {
+        let d0 = immBytesGet(src, fStart);
+        if (d0 < 48 || d0 > 57) ERR_BAD_NUM()
+        else for (p = fStart + 1) {
+          if (p < len) {
+            let c = immBytesGet(src, p);
+            if (c >= 48 && c <= 57) continue(p + 1) else p
+          } else p
+        }
+      }
+    } else pos;
+  if (afterFrac < 0) afterFrac
+  else if (afterFrac < len) {
+    let e = immBytesGet(src, afterFrac);
+    if (e == 101 || e == 69) {
+      let sPos = afterFrac + 1;
+      let dPos =
+        if (sPos < len && (immBytesGet(src, sPos) == 43 || immBytesGet(src, sPos) == 45)) sPos + 1
+        else sPos;
+      if (dPos >= len) ERR_BAD_NUM()
+      else {
+        let d0 = immBytesGet(src, dPos);
+        if (d0 < 48 || d0 > 57) ERR_BAD_NUM()
+        else for (p = dPos + 1) {
+          if (p < len) {
+            let c = immBytesGet(src, p);
+            if (c >= 48 && c <= 57) continue(p + 1) else p
+          } else p
+        }
+      }
     } else afterFrac
+  } else afterFrac
 }
 
 def finishFloat(aux: TapeAux, len: Int, start: Int, intEnd: Int): (Int, Int) = {
-    let numEnd = scanFloatSuffix(aux.src, len, intEnd);
-    if (numEnd < 0) (numEnd, 0)
-    else {
-        let raw = immBytesSliceToString(aux.src, start, numEnd - start);
-        match parseFloat(raw) {
-            Ok(f) -> {
-                if (isNonFiniteDocFloat(f)) (ERR_NONFINITE(), 0)
-                else (numEnd, encodeFloatWord(aux, f))
-            },
-            Err(_) -> (ERR_BAD_NUM(), 0),
-        }
+  let numEnd = scanFloatSuffix(aux.src, len, intEnd);
+  if (numEnd < 0) (numEnd, 0)
+  else {
+    let raw = immBytesSliceToString(aux.src, start, numEnd - start);
+    match parseFloat(raw) {
+      Ok(f) -> {
+        if (isNonFiniteDocFloat(f)) (ERR_NONFINITE(), 0)
+        else (numEnd, encodeFloatWord(aux, f))
+      },
+      Err(_) -> (ERR_BAD_NUM(), 0),
     }
+  }
 }
 
 def parseNumberSlow(aux: TapeAux, len: Int, start: Int): (Int, Int) = {
-    let src = aux.src;
-    let neg = immBytesGet(src, start) == 45;
-    let dStart = if (neg) start + 1 else start;
-    if (dStart >= len) (ERR_BAD_NUM(), 0)
-    else {
-        let first = immBytesGet(src, dStart);
-        if (first < 48 || first > 57) (ERR_BAD_NUM(), 0)
-        else if (first == 48) {
-            let p1 = dStart + 1;
-            if (p1 < len) {
-                let nxt = immBytesGet(src, p1);
-                if (nxt >= 48 && nxt <= 57) (ERR_LEADING_ZERO(), 0)
-                else if (nxt == 46 || nxt == 101 || nxt == 69) finishFloat(aux, len, start, p1)
-                else (p1, packIntInl(0))
-            } else (p1, packIntInl(0))
-        } else {
-            let maxI64 = 9223372036854775807;
-            let (intEnd, acc, overflow, isMinI64) = for (
-                p = dStart + 1,
-                acc = first - 48,
-                ov = false,
-                minHit = false
-            ) {
-                if (p < len) {
-                    let c = immBytesGet(src, p);
-                    if (c >= 48 && c <= 57) {
-                        let d = c - 48;
-                        if (ov) continue(p + 1, acc, true, false)
-                        else if (i64CanAddDigit(acc, d, maxI64)) {
-                            continue(p + 1, acc * 10 + d, false, false)
-                        } else if (neg && acc == 922337203685477580 && d == 8) {
-                            continue(p + 1, acc, true, true)
-                        } else {
-                            continue(p + 1, acc, true, false)
-                        }
-                    } else (p, acc, ov, minHit)
-                } else (p, acc, ov, minHit)
-            };
-            let isFloat =
-                intEnd < len
-                && {
-                    let c = immBytesGet(src, intEnd);
-                    c == 46 || c == 101 || c == 69
-                };
-            if (isFloat) {
-                finishFloat(aux, len, start, intEnd)
-            } else if (!overflow) {
-                (intEnd, encodeIntWord(aux, if (neg) 0 - acc else acc))
-            } else if (isMinI64) {
-                (intEnd, encodeIntWord(aux, 0 - maxI64 - 1))
+  let src = aux.src;
+  let neg = immBytesGet(src, start) == 45;
+  let dStart = if (neg) start + 1 else start;
+  if (dStart >= len) (ERR_BAD_NUM(), 0)
+  else {
+    let first = immBytesGet(src, dStart);
+    if (first < 48 || first > 57) (ERR_BAD_NUM(), 0)
+    else if (first == 48) {
+      let p1 = dStart + 1;
+      if (p1 < len) {
+        let nxt = immBytesGet(src, p1);
+        if (nxt >= 48 && nxt <= 57) (ERR_LEADING_ZERO(), 0)
+        else if (nxt == 46 || nxt == 101 || nxt == 69) finishFloat(aux, len, start, p1)
+        else (p1, packIntInl(0))
+      } else (p1, packIntInl(0))
+    } else {
+      let maxI64 = 9223372036854775807;
+      let (intEnd, acc, overflow, isMinI64) = for (
+        p = dStart + 1,
+        acc = first - 48,
+        ov = false,
+        minHit = false
+      ) {
+        if (p < len) {
+          let c = immBytesGet(src, p);
+          if (c >= 48 && c <= 57) {
+            let d = c - 48;
+            if (ov) continue(p + 1, acc, true, false)
+            else if (i64CanAddDigit(acc, d, maxI64)) {
+              continue(p + 1, acc * 10 + d, false, false)
+            } else if (neg && acc == 922337203685477580 && d == 8) {
+              continue(p + 1, acc, true, true)
             } else {
-                (ERR_INT_OVERFLOW(), 0)
+              continue(p + 1, acc, true, false)
             }
-        }
+          } else (p, acc, ov, minHit)
+        } else (p, acc, ov, minHit)
+      };
+      let isFloat =
+        intEnd < len
+        && {
+          let c = immBytesGet(src, intEnd);
+          c == 46 || c == 101 || c == 69
+        };
+      if (isFloat) {
+        finishFloat(aux, len, start, intEnd)
+      } else if (!overflow) {
+        (intEnd, encodeIntWord(aux, if (neg) 0 - acc else acc))
+      } else if (isMinI64) {
+        (intEnd, encodeIntWord(aux, 0 - maxI64 - 1))
+      } else {
+        (ERR_INT_OVERFLOW(), 0)
+      }
     }
+  }
 }
 
 // ── Specialized Direct-Descent Flat-Tape Parser (Pure (Int, Int) Returns!) ───
@@ -558,423 +558,423 @@ def parseNumberSlow(aux: TapeAux, len: Int, start: Int): (Int, Int) = {
 // returns `ERR_NEED_GROW()` and the entry point retries ONCE with `allocMaxNodes(len)`.
 
 def parseScalarOrContainer(
-    aux: TapeAux,
-    len: Int,
-    pos: Int,
-    depth: Int,
-    maxDepth: Int,
-    nodes: MutArray Int,
-    nLen: Int,
-    nCap: Int
+  aux: TapeAux,
+  len: Int,
+  pos: Int,
+  depth: Int,
+  maxDepth: Int,
+  nodes: MutArray Int,
+  nLen: Int,
+  nCap: Int
 ): (Int, Int) = {
-    let src = aux.src;
-    if (nLen + 2 > nCap) (ERR_NEED_GROW(), nLen)
-    else if (pos >= len) (ERR_UNEXPECTED(), nLen)
-    else {
-        let c = immBytesGet(src, pos);
-        if (c == 34) {
-            let strStart = pos + 1;
-            let hit = scanStringEndFast(src, len, strStart);
-            if (hit < len && immBytesGet(src, hit) == 34) {
-                let slen = hit - strStart;
-                let w =
-                    if (canPackStr(strStart, slen)) packStrNode(6, strStart, slen)
-                    else encodeStrSrcWord(aux, strStart, slen);
-                arraySet(nodes, nLen, w);
-                (hit + 1, nLen + 1)
-            } else {
-                let (pEnd, w) = parseStringSlow(aux, len, strStart, hit);
-                if (pEnd < 0) (pEnd, nLen)
-                else {
-                    arraySet(nodes, nLen, w);
-                    (pEnd, nLen + 1)
-                }
-            }
-        } else if (c == 123) {
-            parseObjectAt(aux, len, pos, depth, maxDepth, nodes, nLen, nCap)
-        } else if (c == 91) {
-            parseArrayAt(aux, len, pos, depth, maxDepth, nodes, nLen, nCap)
-        } else if (c >= 49 && c <= 57) {
-            let (pEnd, acc) = for (q = pos + 1, acc = c - 48, digits = 1) {
-                if (q < len) {
-                    let d = immBytesGet(src, q);
-                    if (d >= 48 && d <= 57) {
-                        if (digits < 17) continue(q + 1, acc * 10 + (d - 48), digits + 1)
-                        else (-1, 0)
-                    } else if (d == 46 || d == 101 || d == 69) (-1, 0)
-                    else (q, acc)
-                } else (q, acc)
-            };
-            if (pEnd >= 0) {
-                arraySet(nodes, nLen, packIntInl(acc));
-                (pEnd, nLen + 1)
-            } else {
-                let (pSlow, w) = parseNumberSlow(aux, len, pos);
-                if (pSlow < 0) (pSlow, nLen)
-                else {
-                    arraySet(nodes, nLen, w);
-                    (pSlow, nLen + 1)
-                }
-            }
-        } else if (c == 48) {
-            let p1 = pos + 1;
-            let isSlow =
-                p1 < len
-                && {
-                    let nxt = immBytesGet(src, p1);
-                    (nxt >= 48 && nxt <= 57) || nxt == 46 || nxt == 101 || nxt == 69
-                };
-            if (!isSlow) {
-                arraySet(nodes, nLen, packIntInl(0));
-                (p1, nLen + 1)
-            } else {
-                let (pSlow, w) = parseNumberSlow(aux, len, pos);
-                if (pSlow < 0) (pSlow, nLen)
-                else {
-                    arraySet(nodes, nLen, w);
-                    (pSlow, nLen + 1)
-                }
-            }
-        } else if (c == 116) {
-            if (
-                pos + 4 <= len
-                && immBytesGet(src, pos + 1) == 114
-                && immBytesGet(src, pos + 2) == 117
-                && immBytesGet(src, pos + 3) == 101
-            ) {
-                arraySet(nodes, nLen, 2);
-                (pos + 4, nLen + 1)
-            } else (ERR_BAD_LITERAL(), nLen)
-        } else if (c == 102) {
-            if (
-                pos + 5 <= len
-                && immBytesGet(src, pos + 1) == 97
-                && immBytesGet(src, pos + 2) == 108
-                && immBytesGet(src, pos + 3) == 115
-                && immBytesGet(src, pos + 4) == 101
-            ) {
-                arraySet(nodes, nLen, 1);
-                (pos + 5, nLen + 1)
-            } else (ERR_BAD_LITERAL(), nLen)
-        } else if (c == 110) {
-            if (
-                pos + 4 <= len
-                && immBytesGet(src, pos + 1) == 117
-                && immBytesGet(src, pos + 2) == 108
-                && immBytesGet(src, pos + 3) == 108
-            ) {
-                arraySet(nodes, nLen, 0);
-                (pos + 4, nLen + 1)
-            } else (ERR_BAD_LITERAL(), nLen)
-        } else if (c == 45) {
-            let (pSlow, w) = parseNumberSlow(aux, len, pos);
-            if (pSlow < 0) (pSlow, nLen)
-            else {
-                arraySet(nodes, nLen, w);
-                (pSlow, nLen + 1)
-            }
-        } else {
-            (ERR_UNEXPECTED(), nLen)
+  let src = aux.src;
+  if (nLen + 2 > nCap) (ERR_NEED_GROW(), nLen)
+  else if (pos >= len) (ERR_UNEXPECTED(), nLen)
+  else {
+    let c = immBytesGet(src, pos);
+    if (c == 34) {
+      let strStart = pos + 1;
+      let hit = scanStringEndFast(src, len, strStart);
+      if (hit < len && immBytesGet(src, hit) == 34) {
+        let slen = hit - strStart;
+        let w =
+          if (canPackStr(strStart, slen)) packStrNode(6, strStart, slen)
+          else encodeStrSrcWord(aux, strStart, slen);
+        arraySet(nodes, nLen, w);
+        (hit + 1, nLen + 1)
+      } else {
+        let (pEnd, w) = parseStringSlow(aux, len, strStart, hit);
+        if (pEnd < 0) (pEnd, nLen)
+        else {
+          arraySet(nodes, nLen, w);
+          (pEnd, nLen + 1)
         }
+      }
+    } else if (c == 123) {
+      parseObjectAt(aux, len, pos, depth, maxDepth, nodes, nLen, nCap)
+    } else if (c == 91) {
+      parseArrayAt(aux, len, pos, depth, maxDepth, nodes, nLen, nCap)
+    } else if (c >= 49 && c <= 57) {
+      let (pEnd, acc) = for (q = pos + 1, acc = c - 48, digits = 1) {
+        if (q < len) {
+          let d = immBytesGet(src, q);
+          if (d >= 48 && d <= 57) {
+            if (digits < 17) continue(q + 1, acc * 10 + (d - 48), digits + 1)
+            else (-1, 0)
+          } else if (d == 46 || d == 101 || d == 69) (-1, 0)
+          else (q, acc)
+        } else (q, acc)
+      };
+      if (pEnd >= 0) {
+        arraySet(nodes, nLen, packIntInl(acc));
+        (pEnd, nLen + 1)
+      } else {
+        let (pSlow, w) = parseNumberSlow(aux, len, pos);
+        if (pSlow < 0) (pSlow, nLen)
+        else {
+          arraySet(nodes, nLen, w);
+          (pSlow, nLen + 1)
+        }
+      }
+    } else if (c == 48) {
+      let p1 = pos + 1;
+      let isSlow =
+        p1 < len
+        && {
+          let nxt = immBytesGet(src, p1);
+          (nxt >= 48 && nxt <= 57) || nxt == 46 || nxt == 101 || nxt == 69
+        };
+      if (!isSlow) {
+        arraySet(nodes, nLen, packIntInl(0));
+        (p1, nLen + 1)
+      } else {
+        let (pSlow, w) = parseNumberSlow(aux, len, pos);
+        if (pSlow < 0) (pSlow, nLen)
+        else {
+          arraySet(nodes, nLen, w);
+          (pSlow, nLen + 1)
+        }
+      }
+    } else if (c == 116) {
+      if (
+        pos + 4 <= len
+        && immBytesGet(src, pos + 1) == 114
+        && immBytesGet(src, pos + 2) == 117
+        && immBytesGet(src, pos + 3) == 101
+      ) {
+        arraySet(nodes, nLen, 2);
+        (pos + 4, nLen + 1)
+      } else (ERR_BAD_LITERAL(), nLen)
+    } else if (c == 102) {
+      if (
+        pos + 5 <= len
+        && immBytesGet(src, pos + 1) == 97
+        && immBytesGet(src, pos + 2) == 108
+        && immBytesGet(src, pos + 3) == 115
+        && immBytesGet(src, pos + 4) == 101
+      ) {
+        arraySet(nodes, nLen, 1);
+        (pos + 5, nLen + 1)
+      } else (ERR_BAD_LITERAL(), nLen)
+    } else if (c == 110) {
+      if (
+        pos + 4 <= len
+        && immBytesGet(src, pos + 1) == 117
+        && immBytesGet(src, pos + 2) == 108
+        && immBytesGet(src, pos + 3) == 108
+      ) {
+        arraySet(nodes, nLen, 0);
+        (pos + 4, nLen + 1)
+      } else (ERR_BAD_LITERAL(), nLen)
+    } else if (c == 45) {
+      let (pSlow, w) = parseNumberSlow(aux, len, pos);
+      if (pSlow < 0) (pSlow, nLen)
+      else {
+        arraySet(nodes, nLen, w);
+        (pSlow, nLen + 1)
+      }
+    } else {
+      (ERR_UNEXPECTED(), nLen)
     }
+  }
 }
 
 def parseObjectAt(
-    aux: TapeAux,
-    len: Int,
-    pos: Int,
-    depth: Int,
-    maxDepth: Int,
-    nodes: MutArray Int,
-    nLen0: Int,
-    nCap: Int
+  aux: TapeAux,
+  len: Int,
+  pos: Int,
+  depth: Int,
+  maxDepth: Int,
+  nodes: MutArray Int,
+  nLen0: Int,
+  nCap: Int
 ): (Int, Int) = {
-    let nextDepth = depth + 1;
-    if (nextDepth > maxDepth) (ERR_DEPTH(), nLen0)
-    else if (nLen0 + 2 > nCap) (ERR_NEED_GROW(), nLen0)
-    else {
-        let src = aux.src;
-        let p1 =
-            if (pos + 1 < len && immBytesGet(src, pos + 1) > 32) pos + 1
-            else skipWs(src, len, pos + 1);
-        if (p1 >= len) (ERR_UNTERM_OBJ(), nLen0)
-        else if (immBytesGet(src, p1) == 125) {
-            if (canPackContainer(nLen0 + 1, 0)) {
-                arraySet(nodes, nLen0, packContainer(10, nLen0 + 1, 0));
-                (p1 + 1, nLen0 + 1)
-            } else (ERR_TAPE_CAP(), nLen0)
-        } else {
-            let objIdx = nLen0;
-            arraySet(nodes, objIdx, 0);
-            for (p = p1, count = 0, nLen = objIdx + 1) {
-                if (nLen + 3 > nCap) (ERR_NEED_GROW(), nLen)
-                else if (p >= len || immBytesGet(src, p) != 34) (ERR_OBJ_KEY(), nLen)
-                else {
-                    // 1. Key string (inline 8-byte SWAR -> tail/64B SIMD)
-                    let kStart = p + 1;
-                    let kHit =
-                        if (kStart + 8 <= len) {
-                            let km = swarSpecialMask8(immBytesReadI64Le(src, kStart));
-                            if (km != 0) kStart + (trailingZeros(km) >>> 3)
-                            else scanStringEndTail(src, len, kStart + 8)
-                        } else scanStringEndTail(src, len, kStart);
-                    let (pAfterKey, kWord) =
-                        if (kHit < len && immBytesGet(src, kHit) == 34) {
-                            let kLen = kHit - kStart;
-                            let w =
-                                if (canPackStr(kStart, kLen)) packStrNode(6, kStart, kLen)
-                                else encodeStrSrcWord(aux, kStart, kLen);
-                            (kHit + 1, w)
-                        } else parseStringSlow(aux, len, kStart, kHit);
-                    if (pAfterKey < 0) (pAfterKey, nLen)
-                    else {
-                        arraySet(nodes, nLen, kWord);
-                        let pColon =
-                            if (pAfterKey < len && immBytesGet(src, pAfterKey) == 58) pAfterKey
-                            else skipWs(src, len, pAfterKey);
-                        if (pColon >= len || immBytesGet(src, pColon) != 58) (ERR_OBJ_COLON(), nLen + 1)
-                        else {
-                            let pAfterColon = pColon + 1;
-                            let pVal =
-                                if (pAfterColon < len && immBytesGet(src, pAfterColon) > 32) pAfterColon
-                                else skipWs(src, len, pAfterColon);
-                            if (pVal >= len) (ERR_UNEXPECTED(), nLen + 1)
-                            else {
-                                let vc = immBytesGet(src, pVal);
-                                let nLenKey = nLen + 1;
-                                // 2. Parse value into (pAfterVal, nLen2)
-                                let (pAfterVal, nLen2) =
-                                    if (vc == 34) {
-                                        let vStart = pVal + 1;
-                                        let vHit =
-                                            if (vStart + 8 <= len) {
-                                                let vm = swarSpecialMask8(immBytesReadI64Le(src, vStart));
-                                                if (vm != 0) vStart + (trailingZeros(vm) >>> 3)
-                                                else scanStringEndTail(src, len, vStart + 8)
-                                            } else scanStringEndTail(src, len, vStart);
-                                        if (vHit < len && immBytesGet(src, vHit) == 34) {
-                                            let vLen = vHit - vStart;
-                                            let w =
-                                                if (canPackStr(vStart, vLen)) packStrNode(6, vStart, vLen)
-                                                else encodeStrSrcWord(aux, vStart, vLen);
-                                            arraySet(nodes, nLenKey, w);
-                                            (vHit + 1, nLenKey + 1)
-                                        } else {
-                                            let (pe, w) = parseStringSlow(aux, len, vStart, vHit);
-                                            if (pe < 0) (pe, nLenKey)
-                                            else {
-                                                arraySet(nodes, nLenKey, w);
-                                                (pe, nLenKey + 1)
-                                            }
-                                        }
-                                    } else if (vc >= 49 && vc <= 57) {
-                                        let (pInt, acc) = for (q = pVal + 1, acc = vc - 48, digits = 1) {
-                                            if (q < len) {
-                                                let d = immBytesGet(src, q);
-                                                if (d >= 48 && d <= 57) {
-                                                    if (digits < 17) continue(q + 1, acc * 10 + (d - 48), digits + 1)
-                                                    else (-1, 0)
-                                                } else if (d == 46 || d == 101 || d == 69) (-1, 0)
-                                                else (q, acc)
-                                            } else (q, acc)
-                                        };
-                                        if (pInt >= 0) {
-                                            arraySet(nodes, nLenKey, packIntInl(acc));
-                                            (pInt, nLenKey + 1)
-                                        } else {
-                                            let (pe, w) = parseNumberSlow(aux, len, pVal);
-                                            if (pe < 0) (pe, nLenKey)
-                                            else {
-                                                arraySet(nodes, nLenKey, w);
-                                                (pe, nLenKey + 1)
-                                            }
-                                        }
-                                    } else if (vc == 48) {
-                                        let pn = pVal + 1;
-                                        let isSlow =
-                                            pn < len
-                                            && {
-                                                let nxt = immBytesGet(src, pn);
-                                                (nxt >= 48 && nxt <= 57) || nxt == 46 || nxt == 101 || nxt == 69
-                                            };
-                                        if (!isSlow) {
-                                            arraySet(nodes, nLenKey, packIntInl(0));
-                                            (pn, nLenKey + 1)
-                                        } else {
-                                            let (pe, w) = parseNumberSlow(aux, len, pVal);
-                                            if (pe < 0) (pe, nLenKey)
-                                            else {
-                                                arraySet(nodes, nLenKey, w);
-                                                (pe, nLenKey + 1)
-                                            }
-                                        }
-                                    } else if (vc == 116) {
-                                        if (
-                                            pVal + 4 <= len
-                                            && immBytesGet(src, pVal + 1) == 114
-                                            && immBytesGet(src, pVal + 2) == 117
-                                            && immBytesGet(src, pVal + 3) == 101
-                                        ) {
-                                            arraySet(nodes, nLenKey, 2);
-                                            (pVal + 4, nLenKey + 1)
-                                        } else (ERR_BAD_LITERAL(), nLenKey)
-                                    } else if (vc == 102) {
-                                        if (
-                                            pVal + 5 <= len
-                                            && immBytesGet(src, pVal + 1) == 97
-                                            && immBytesGet(src, pVal + 2) == 108
-                                            && immBytesGet(src, pVal + 3) == 115
-                                            && immBytesGet(src, pVal + 4) == 101
-                                        ) {
-                                            arraySet(nodes, nLenKey, 1);
-                                            (pVal + 5, nLenKey + 1)
-                                        } else (ERR_BAD_LITERAL(), nLenKey)
-                                    } else if (vc == 110) {
-                                        if (
-                                            pVal + 4 <= len
-                                            && immBytesGet(src, pVal + 1) == 117
-                                            && immBytesGet(src, pVal + 2) == 108
-                                            && immBytesGet(src, pVal + 3) == 108
-                                        ) {
-                                            arraySet(nodes, nLenKey, 0);
-                                            (pVal + 4, nLenKey + 1)
-                                        } else (ERR_BAD_LITERAL(), nLenKey)
-                                    } else if (vc == 91) {
-                                        parseArrayAt(aux, len, pVal, nextDepth, maxDepth, nodes, nLenKey, nCap)
-                                    } else if (vc == 123) {
-                                        parseObjectAt(aux, len, pVal, nextDepth, maxDepth, nodes, nLenKey, nCap)
-                                    } else if (vc == 45) {
-                                        let (pe, w) = parseNumberSlow(aux, len, pVal);
-                                        if (pe < 0) (pe, nLenKey)
-                                        else {
-                                            arraySet(nodes, nLenKey, w);
-                                            (pe, nLenKey + 1)
-                                        }
-                                    } else (ERR_UNEXPECTED(), nLenKey);
-                                if (pAfterVal < 0) (pAfterVal, nLen2)
-                                else {
-                                    let newCount = count + 1;
-                                    let pSep =
-                                        if (pAfterVal < len && immBytesGet(src, pAfterVal) > 32) pAfterVal
-                                        else skipWs(src, len, pAfterVal);
-                                    if (pSep >= len) (ERR_UNTERM_OBJ(), nLen2)
-                                    else {
-                                        let sep = immBytesGet(src, pSep);
-                                        if (sep == 44) {
-                                            let pn = pSep + 1;
-                                            let pNext =
-                                                if (pn < len && immBytesGet(src, pn) > 32) pn
-                                                else skipWs(src, len, pn);
-                                            if (pNext >= len) (ERR_UNTERM_OBJ(), nLen2)
-                                            else if (immBytesGet(src, pNext) == 125) (ERR_TRAILING_COMMA(), nLen2)
-                                            else continue(pNext, newCount, nLen2)
-                                        } else if (sep == 125) {
-                                            if (canPackContainer(nLen2, newCount)) {
-                                                arraySet(nodes, objIdx, packContainer(10, nLen2, newCount));
-                                                (pSep + 1, nLen2)
-                                            } else (ERR_TAPE_CAP(), nLen2)
-                                        } else (ERR_OBJ_SEP(), nLen2)
-                                    }
-                                }
-                            }
-                        }
+  let nextDepth = depth + 1;
+  if (nextDepth > maxDepth) (ERR_DEPTH(), nLen0)
+  else if (nLen0 + 2 > nCap) (ERR_NEED_GROW(), nLen0)
+  else {
+    let src = aux.src;
+    let p1 =
+      if (pos + 1 < len && immBytesGet(src, pos + 1) > 32) pos + 1
+      else skipWs(src, len, pos + 1);
+    if (p1 >= len) (ERR_UNTERM_OBJ(), nLen0)
+    else if (immBytesGet(src, p1) == 125) {
+      if (canPackContainer(nLen0 + 1, 0)) {
+        arraySet(nodes, nLen0, packContainer(10, nLen0 + 1, 0));
+        (p1 + 1, nLen0 + 1)
+      } else (ERR_TAPE_CAP(), nLen0)
+    } else {
+      let objIdx = nLen0;
+      arraySet(nodes, objIdx, 0);
+      for (p = p1, count = 0, nLen = objIdx + 1) {
+        if (nLen + 3 > nCap) (ERR_NEED_GROW(), nLen)
+        else if (p >= len || immBytesGet(src, p) != 34) (ERR_OBJ_KEY(), nLen)
+        else {
+          // 1. Key string (inline 8-byte SWAR -> tail/64B SIMD)
+          let kStart = p + 1;
+          let kHit =
+            if (kStart + 8 <= len) {
+              let km = swarSpecialMask8(immBytesReadI64Le(src, kStart));
+              if (km != 0) kStart + (trailingZeros(km) >>> 3)
+              else scanStringEndTail(src, len, kStart + 8)
+            } else scanStringEndTail(src, len, kStart);
+          let (pAfterKey, kWord) =
+            if (kHit < len && immBytesGet(src, kHit) == 34) {
+              let kLen = kHit - kStart;
+              let w =
+                if (canPackStr(kStart, kLen)) packStrNode(6, kStart, kLen)
+                else encodeStrSrcWord(aux, kStart, kLen);
+              (kHit + 1, w)
+            } else parseStringSlow(aux, len, kStart, kHit);
+          if (pAfterKey < 0) (pAfterKey, nLen)
+          else {
+            arraySet(nodes, nLen, kWord);
+            let pColon =
+              if (pAfterKey < len && immBytesGet(src, pAfterKey) == 58) pAfterKey
+              else skipWs(src, len, pAfterKey);
+            if (pColon >= len || immBytesGet(src, pColon) != 58) (ERR_OBJ_COLON(), nLen + 1)
+            else {
+              let pAfterColon = pColon + 1;
+              let pVal =
+                if (pAfterColon < len && immBytesGet(src, pAfterColon) > 32) pAfterColon
+                else skipWs(src, len, pAfterColon);
+              if (pVal >= len) (ERR_UNEXPECTED(), nLen + 1)
+              else {
+                let vc = immBytesGet(src, pVal);
+                let nLenKey = nLen + 1;
+                // 2. Parse value into (pAfterVal, nLen2)
+                let (pAfterVal, nLen2) =
+                  if (vc == 34) {
+                    let vStart = pVal + 1;
+                    let vHit =
+                      if (vStart + 8 <= len) {
+                        let vm = swarSpecialMask8(immBytesReadI64Le(src, vStart));
+                        if (vm != 0) vStart + (trailingZeros(vm) >>> 3)
+                        else scanStringEndTail(src, len, vStart + 8)
+                      } else scanStringEndTail(src, len, vStart);
+                    if (vHit < len && immBytesGet(src, vHit) == 34) {
+                      let vLen = vHit - vStart;
+                      let w =
+                        if (canPackStr(vStart, vLen)) packStrNode(6, vStart, vLen)
+                        else encodeStrSrcWord(aux, vStart, vLen);
+                      arraySet(nodes, nLenKey, w);
+                      (vHit + 1, nLenKey + 1)
+                    } else {
+                      let (pe, w) = parseStringSlow(aux, len, vStart, vHit);
+                      if (pe < 0) (pe, nLenKey)
+                      else {
+                        arraySet(nodes, nLenKey, w);
+                        (pe, nLenKey + 1)
+                      }
                     }
+                  } else if (vc >= 49 && vc <= 57) {
+                    let (pInt, acc) = for (q = pVal + 1, acc = vc - 48, digits = 1) {
+                      if (q < len) {
+                        let d = immBytesGet(src, q);
+                        if (d >= 48 && d <= 57) {
+                          if (digits < 17) continue(q + 1, acc * 10 + (d - 48), digits + 1)
+                          else (-1, 0)
+                        } else if (d == 46 || d == 101 || d == 69) (-1, 0)
+                        else (q, acc)
+                      } else (q, acc)
+                    };
+                    if (pInt >= 0) {
+                      arraySet(nodes, nLenKey, packIntInl(acc));
+                      (pInt, nLenKey + 1)
+                    } else {
+                      let (pe, w) = parseNumberSlow(aux, len, pVal);
+                      if (pe < 0) (pe, nLenKey)
+                      else {
+                        arraySet(nodes, nLenKey, w);
+                        (pe, nLenKey + 1)
+                      }
+                    }
+                  } else if (vc == 48) {
+                    let pn = pVal + 1;
+                    let isSlow =
+                      pn < len
+                      && {
+                        let nxt = immBytesGet(src, pn);
+                        (nxt >= 48 && nxt <= 57) || nxt == 46 || nxt == 101 || nxt == 69
+                      };
+                    if (!isSlow) {
+                      arraySet(nodes, nLenKey, packIntInl(0));
+                      (pn, nLenKey + 1)
+                    } else {
+                      let (pe, w) = parseNumberSlow(aux, len, pVal);
+                      if (pe < 0) (pe, nLenKey)
+                      else {
+                        arraySet(nodes, nLenKey, w);
+                        (pe, nLenKey + 1)
+                      }
+                    }
+                  } else if (vc == 116) {
+                    if (
+                      pVal + 4 <= len
+                      && immBytesGet(src, pVal + 1) == 114
+                      && immBytesGet(src, pVal + 2) == 117
+                      && immBytesGet(src, pVal + 3) == 101
+                    ) {
+                      arraySet(nodes, nLenKey, 2);
+                      (pVal + 4, nLenKey + 1)
+                    } else (ERR_BAD_LITERAL(), nLenKey)
+                  } else if (vc == 102) {
+                    if (
+                      pVal + 5 <= len
+                      && immBytesGet(src, pVal + 1) == 97
+                      && immBytesGet(src, pVal + 2) == 108
+                      && immBytesGet(src, pVal + 3) == 115
+                      && immBytesGet(src, pVal + 4) == 101
+                    ) {
+                      arraySet(nodes, nLenKey, 1);
+                      (pVal + 5, nLenKey + 1)
+                    } else (ERR_BAD_LITERAL(), nLenKey)
+                  } else if (vc == 110) {
+                    if (
+                      pVal + 4 <= len
+                      && immBytesGet(src, pVal + 1) == 117
+                      && immBytesGet(src, pVal + 2) == 108
+                      && immBytesGet(src, pVal + 3) == 108
+                    ) {
+                      arraySet(nodes, nLenKey, 0);
+                      (pVal + 4, nLenKey + 1)
+                    } else (ERR_BAD_LITERAL(), nLenKey)
+                  } else if (vc == 91) {
+                    parseArrayAt(aux, len, pVal, nextDepth, maxDepth, nodes, nLenKey, nCap)
+                  } else if (vc == 123) {
+                    parseObjectAt(aux, len, pVal, nextDepth, maxDepth, nodes, nLenKey, nCap)
+                  } else if (vc == 45) {
+                    let (pe, w) = parseNumberSlow(aux, len, pVal);
+                    if (pe < 0) (pe, nLenKey)
+                    else {
+                      arraySet(nodes, nLenKey, w);
+                      (pe, nLenKey + 1)
+                    }
+                  } else (ERR_UNEXPECTED(), nLenKey);
+                if (pAfterVal < 0) (pAfterVal, nLen2)
+                else {
+                  let newCount = count + 1;
+                  let pSep =
+                    if (pAfterVal < len && immBytesGet(src, pAfterVal) > 32) pAfterVal
+                    else skipWs(src, len, pAfterVal);
+                  if (pSep >= len) (ERR_UNTERM_OBJ(), nLen2)
+                  else {
+                    let sep = immBytesGet(src, pSep);
+                    if (sep == 44) {
+                      let pn = pSep + 1;
+                      let pNext =
+                        if (pn < len && immBytesGet(src, pn) > 32) pn
+                        else skipWs(src, len, pn);
+                      if (pNext >= len) (ERR_UNTERM_OBJ(), nLen2)
+                      else if (immBytesGet(src, pNext) == 125) (ERR_TRAILING_COMMA(), nLen2)
+                      else continue(pNext, newCount, nLen2)
+                    } else if (sep == 125) {
+                      if (canPackContainer(nLen2, newCount)) {
+                        arraySet(nodes, objIdx, packContainer(10, nLen2, newCount));
+                        (pSep + 1, nLen2)
+                      } else (ERR_TAPE_CAP(), nLen2)
+                    } else (ERR_OBJ_SEP(), nLen2)
+                  }
                 }
+              }
             }
+          }
         }
+      }
     }
+  }
 }
 
 def parseArrayAt(
-    aux: TapeAux,
-    len: Int,
-    pos: Int,
-    depth: Int,
-    maxDepth: Int,
-    nodes: MutArray Int,
-    nLen0: Int,
-    nCap: Int
+  aux: TapeAux,
+  len: Int,
+  pos: Int,
+  depth: Int,
+  maxDepth: Int,
+  nodes: MutArray Int,
+  nLen0: Int,
+  nCap: Int
 ): (Int, Int) = {
-    let nextDepth = depth + 1;
-    if (nextDepth > maxDepth) (ERR_DEPTH(), nLen0)
-    else if (nLen0 + 2 > nCap) (ERR_NEED_GROW(), nLen0)
-    else {
-        let src = aux.src;
-        let p1 =
-            if (pos + 1 < len && immBytesGet(src, pos + 1) > 32) pos + 1
-            else skipWs(src, len, pos + 1);
-        if (p1 >= len) (ERR_UNTERM_ARR(), nLen0)
-        else if (immBytesGet(src, p1) == 93) {
-            if (canPackContainer(nLen0 + 1, 0)) {
-                arraySet(nodes, nLen0, packContainer(9, nLen0 + 1, 0));
-                (p1 + 1, nLen0 + 1)
-            } else (ERR_TAPE_CAP(), nLen0)
-        } else {
-            let arrIdx = nLen0;
-            arraySet(nodes, arrIdx, 0);
-            for (p = p1, count = 0, nLen = arrIdx + 1) {
-                if (nLen + 2 > nCap) (ERR_NEED_GROW(), nLen)
-                else if (p >= len) (ERR_UNTERM_ARR(), nLen)
+  let nextDepth = depth + 1;
+  if (nextDepth > maxDepth) (ERR_DEPTH(), nLen0)
+  else if (nLen0 + 2 > nCap) (ERR_NEED_GROW(), nLen0)
+  else {
+    let src = aux.src;
+    let p1 =
+      if (pos + 1 < len && immBytesGet(src, pos + 1) > 32) pos + 1
+      else skipWs(src, len, pos + 1);
+    if (p1 >= len) (ERR_UNTERM_ARR(), nLen0)
+    else if (immBytesGet(src, p1) == 93) {
+      if (canPackContainer(nLen0 + 1, 0)) {
+        arraySet(nodes, nLen0, packContainer(9, nLen0 + 1, 0));
+        (p1 + 1, nLen0 + 1)
+      } else (ERR_TAPE_CAP(), nLen0)
+    } else {
+      let arrIdx = nLen0;
+      arraySet(nodes, arrIdx, 0);
+      for (p = p1, count = 0, nLen = arrIdx + 1) {
+        if (nLen + 2 > nCap) (ERR_NEED_GROW(), nLen)
+        else if (p >= len) (ERR_UNTERM_ARR(), nLen)
+        else {
+          let c = immBytesGet(src, p);
+          let (pAfter, nLen2) =
+            if (c == 123) {
+              parseObjectAt(aux, len, p, nextDepth, maxDepth, nodes, nLen, nCap)
+            } else if (c == 34) {
+              let sStart = p + 1;
+              let sHit =
+                if (sStart + 8 <= len) {
+                  let sm = swarSpecialMask8(immBytesReadI64Le(src, sStart));
+                  if (sm != 0) sStart + (trailingZeros(sm) >>> 3)
+                  else scanStringEndTail(src, len, sStart + 8)
+                } else scanStringEndTail(src, len, sStart);
+              if (sHit < len && immBytesGet(src, sHit) == 34) {
+                let slen = sHit - sStart;
+                let sw =
+                  if (canPackStr(sStart, slen)) packStrNode(6, sStart, slen)
+                  else encodeStrSrcWord(aux, sStart, slen);
+                arraySet(nodes, nLen, sw);
+                (sHit + 1, nLen + 1)
+              } else {
+                let (pe, sw) = parseStringSlow(aux, len, sStart, sHit);
+                if (pe < 0) (pe, nLen)
                 else {
-                    let c = immBytesGet(src, p);
-                    let (pAfter, nLen2) =
-                        if (c == 123) {
-                            parseObjectAt(aux, len, p, nextDepth, maxDepth, nodes, nLen, nCap)
-                        } else if (c == 34) {
-                            let sStart = p + 1;
-                            let sHit =
-                                if (sStart + 8 <= len) {
-                                    let sm = swarSpecialMask8(immBytesReadI64Le(src, sStart));
-                                    if (sm != 0) sStart + (trailingZeros(sm) >>> 3)
-                                    else scanStringEndTail(src, len, sStart + 8)
-                                } else scanStringEndTail(src, len, sStart);
-                            if (sHit < len && immBytesGet(src, sHit) == 34) {
-                                let slen = sHit - sStart;
-                                let sw =
-                                    if (canPackStr(sStart, slen)) packStrNode(6, sStart, slen)
-                                    else encodeStrSrcWord(aux, sStart, slen);
-                                arraySet(nodes, nLen, sw);
-                                (sHit + 1, nLen + 1)
-                            } else {
-                                let (pe, sw) = parseStringSlow(aux, len, sStart, sHit);
-                                if (pe < 0) (pe, nLen)
-                                else {
-                                    arraySet(nodes, nLen, sw);
-                                    (pe, nLen + 1)
-                                }
-                            }
-                        } else {
-                            parseScalarOrContainer(aux, len, p, nextDepth, maxDepth, nodes, nLen, nCap)
-                        };
-                    if (pAfter < 0) (pAfter, nLen2)
-                    else {
-                        let newCount = count + 1;
-                        let pSep =
-                            if (pAfter < len && immBytesGet(src, pAfter) > 32) pAfter
-                            else skipWs(src, len, pAfter);
-                        if (pSep >= len) (ERR_UNTERM_ARR(), nLen2)
-                        else {
-                            let sep = immBytesGet(src, pSep);
-                            if (sep == 44) {
-                                let pn = pSep + 1;
-                                let pNext =
-                                    if (pn < len && immBytesGet(src, pn) > 32) pn
-                                    else skipWs(src, len, pn);
-                                if (pNext >= len) (ERR_UNTERM_ARR(), nLen2)
-                                else if (immBytesGet(src, pNext) == 93) (ERR_TRAILING_COMMA(), nLen2)
-                                else continue(pNext, newCount, nLen2)
-                            } else if (sep == 93) {
-                                if (canPackContainer(nLen2, newCount)) {
-                                    arraySet(nodes, arrIdx, packContainer(9, nLen2, newCount));
-                                    (pSep + 1, nLen2)
-                                } else (ERR_TAPE_CAP(), nLen2)
-                            } else (ERR_ARR_SEP(), nLen2)
-                        }
-                    }
+                  arraySet(nodes, nLen, sw);
+                  (pe, nLen + 1)
                 }
+              }
+            } else {
+              parseScalarOrContainer(aux, len, p, nextDepth, maxDepth, nodes, nLen, nCap)
+            };
+          if (pAfter < 0) (pAfter, nLen2)
+          else {
+            let newCount = count + 1;
+            let pSep =
+              if (pAfter < len && immBytesGet(src, pAfter) > 32) pAfter
+              else skipWs(src, len, pAfter);
+            if (pSep >= len) (ERR_UNTERM_ARR(), nLen2)
+            else {
+              let sep = immBytesGet(src, pSep);
+              if (sep == 44) {
+                let pn = pSep + 1;
+                let pNext =
+                  if (pn < len && immBytesGet(src, pn) > 32) pn
+                  else skipWs(src, len, pn);
+                if (pNext >= len) (ERR_UNTERM_ARR(), nLen2)
+                else if (immBytesGet(src, pNext) == 93) (ERR_TRAILING_COMMA(), nLen2)
+                else continue(pNext, newCount, nLen2)
+              } else if (sep == 93) {
+                if (canPackContainer(nLen2, newCount)) {
+                  arraySet(nodes, arrIdx, packContainer(9, nLen2, newCount));
+                  (pSep + 1, nLen2)
+                } else (ERR_TAPE_CAP(), nLen2)
+              } else (ERR_ARR_SEP(), nLen2)
             }
+          }
         }
+      }
     }
+  }
 }
 
 // ── Public Entry Points ──────────────────────────────────────────────────────
@@ -982,48 +982,48 @@ def parseArrayAt(
 /// Parse an RFC 8259 JSON document from `ImmBytes` into a compact flat-tape `JsonDoc`
 /// with a custom maximum nesting depth (`maxDepth`).
 pub def parseDocWithMaxDepth(maxDepth: Int, raw: ImmBytes): JsonDoc / Fail String =
-    if (maxDepth < 0) Fail.fail("JSON maxDepth must be non-negative")
+  if (maxDepth < 0) Fail.fail("JSON maxDepth must be non-negative")
+  else {
+    let len = immBytesLen(raw);
+    let p0 = skipWs(raw, len, 0);
+    if (p0 >= len) Fail.fail(errorMessage(ERR_EMPTY(), maxDepth))
     else {
-        let len = immBytesLen(raw);
-        let p0 = skipWs(raw, len, 0);
-        if (p0 >= len) Fail.fail(errorMessage(ERR_EMPTY(), maxDepth))
+      let aux = auxNew(raw);
+      let nodes1 = allocInitialNodes(len);
+      let (pEnd1, nLen1) = parseScalarOrContainer(aux, len, p0, 0, maxDepth, nodes1, 0, arrayLen(nodes1));
+      if (pEnd1 == ERR_NEED_GROW()) {
+        // Guaranteed-to-fit single retry for dense inputs exceeding initialNodeCap(len)
+        let aux2 = auxNew(raw);
+        let nodes2 = allocMaxNodes(len);
+        let (pEnd2, nLen2) = parseScalarOrContainer(aux2, len, p0, 0, maxDepth, nodes2, 0, arrayLen(nodes2));
+        if (pEnd2 < 0) Fail.fail(errorMessage(pEnd2, maxDepth))
         else {
-            let aux = auxNew(raw);
-            let nodes1 = allocInitialNodes(len);
-            let (pEnd1, nLen1) = parseScalarOrContainer(aux, len, p0, 0, maxDepth, nodes1, 0, arrayLen(nodes1));
-            if (pEnd1 == ERR_NEED_GROW()) {
-                // Guaranteed-to-fit single retry for dense inputs exceeding initialNodeCap(len)
-                let aux2 = auxNew(raw);
-                let nodes2 = allocMaxNodes(len);
-                let (pEnd2, nLen2) = parseScalarOrContainer(aux2, len, p0, 0, maxDepth, nodes2, 0, arrayLen(nodes2));
-                if (pEnd2 < 0) Fail.fail(errorMessage(pEnd2, maxDepth))
-                else {
-                    let pTrail = skipWs(raw, len, pEnd2);
-                    if (pTrail != len) Fail.fail(errorMessage(ERR_TRAILING(), maxDepth))
-                    else makeDoc(aux2, nodes2, nLen2)
-                }
-            } else if (pEnd1 < 0) {
-                Fail.fail(errorMessage(pEnd1, maxDepth))
-            } else {
-                let pTrail = skipWs(raw, len, pEnd1);
-                if (pTrail != len) Fail.fail(errorMessage(ERR_TRAILING(), maxDepth))
-                else makeDoc(aux, nodes1, nLen1)
-            }
+          let pTrail = skipWs(raw, len, pEnd2);
+          if (pTrail != len) Fail.fail(errorMessage(ERR_TRAILING(), maxDepth))
+          else makeDoc(aux2, nodes2, nLen2)
         }
+      } else if (pEnd1 < 0) {
+        Fail.fail(errorMessage(pEnd1, maxDepth))
+      } else {
+        let pTrail = skipWs(raw, len, pEnd1);
+        if (pTrail != len) Fail.fail(errorMessage(ERR_TRAILING(), maxDepth))
+        else makeDoc(aux, nodes1, nLen1)
+      }
     }
+  }
 
 /// Parse an RFC 8259 JSON document from `ImmBytes` into a compact flat-tape `JsonDoc` (max depth `128`).
 pub def parseDoc(raw: ImmBytes): JsonDoc / Fail String =
-    parseDocWithMaxDepth(128, raw)
+  parseDocWithMaxDepth(128, raw)
 
 /// Parse an RFC 8259 JSON document from `ImmBytes`, returning `Result JsonDoc String`.
 pub def parseDocResult(raw: ImmBytes): Result JsonDoc String =
-    runFail(() -> parseDoc(raw))
+  runFail(() -> parseDoc(raw))
 
 /// Parse an RFC 8259 JSON document from `String` into a compact flat-tape `JsonDoc` (max depth `128`).
 pub def parseDocStr(raw: String): JsonDoc / Fail String =
-    parseDoc(immBytesFromString(raw))
+  parseDoc(immBytesFromString(raw))
 
 /// Parse an RFC 8259 JSON document from `String`, returning `Result JsonDoc String`.
 pub def parseDocStrResult(raw: String): Result JsonDoc String =
-    runFail(() -> parseDocStr(raw))
+  runFail(() -> parseDocStr(raw))
