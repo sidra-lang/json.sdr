@@ -1,3 +1,4 @@
+use std.bytes.{bytesNew, bytesPushByte, bytesFreeze, immBytesFromString}
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.str.{intToStr, i64ToStr, floatToStr, parseFloat, strContains}
@@ -11,8 +12,14 @@ use std.codec.{
 use parsec.{parse as parsecParse, parseNamed as parsecParseNamed, formatParseError}
 use json.{
     parse, parseNamed, parseError, parseWithMaxDepth, parseValue,
-    stringify, stringifyPretty, toJson, toJsonPretty, decodeString
+    stringify, stringifyPretty, toJson, toJsonPretty, decodeString,
+    JsonDoc, JsonKind, JNull, JBool, JInt, JFloat, JStr, JArray, JObject,
+    parseDoc, parseDocResult, parseDocStr, parseDocStrResult, parseDocWithMaxDepth,
+    docRoot, docNodeCount, docIsValid, docKind, docLen, docNodeLen, docNodeEnd,
+    docInt, docBool, docFloat, docStr, docStrEq, docArrayAt, docObjectFind,
+    docNodeToValue, docToValue
 }
+use std.eff.{runFail}
 
 def assertEqStr(name: String, expected: String, actual: String): Void =
     if (expected == actual) ()
@@ -186,6 +193,142 @@ def main(): Void = {
         Err(e) -> formatParseError(e),
     };
     assertEqStr("parsec_composable", "{\"k\":42}", embedded);
+
+    // 8. Flat-Tape `JsonDoc` API (`parseDoc`, `parseDocStr`, accessors, `docToValue`, SIMD/SWAR paths)
+    let docRaw = "{\"id\":42,\"neg\":-9223372036854775808,\"big\":9223372036854775807,\"pi\":3.5,\"ok\":true,\"no\":false,\"nil\":null,\"name\":\"user_000001\",\"long\":\"" + longStr + "\",\"esc\":\"a\\nb\\u0000\\uD83D\\uDE80\",\"arr\":[10,20,{\"k\":\"v\"}]}";
+    match parseDocStrResult(docRaw) {
+        Err(e) -> assertEqStr("doc_parse_ok", "ok", "ERR:" + e),
+        Ok(doc) -> {
+            let root = docRoot(doc);
+            assertTrue("doc_valid", docIsValid(doc));
+            assertTrue("doc_root_obj", docKind(doc, root) == JObject);
+            assertTrue("doc_root_len", docLen(doc) == 11 && docNodeLen(doc, root) == 11);
+            assertTrue("doc_node_count", docNodeCount(doc) > 20);
+            assertTrue("doc_id", match docObjectFind(doc, root, "id") {
+                Some(idx) -> docKind(doc, idx) == JInt && docInt(doc, idx) == 42 && docFloat(doc, idx) == 42.0,
+                None -> false,
+            });
+            assertEqStr("doc_i64_min", "-9223372036854775808", match docObjectFind(doc, root, "neg") {
+                Some(idx) -> intToStr(docInt(doc, idx)),
+                None -> "missing",
+            });
+            assertEqStr("doc_i64_max", "9223372036854775807", match docObjectFind(doc, root, "big") {
+                Some(idx) -> intToStr(docInt(doc, idx)),
+                None -> "missing",
+            });
+            assertTrue("doc_float", match docObjectFind(doc, root, "pi") {
+                Some(idx) -> docKind(doc, idx) == JFloat && docFloat(doc, idx) == 3.5,
+                None -> false,
+            });
+            assertTrue("doc_bool_t", match docObjectFind(doc, root, "ok") {
+                Some(idx) -> docKind(doc, idx) == JBool && docBool(doc, idx),
+                None -> false,
+            });
+            assertTrue("doc_bool_f", match docObjectFind(doc, root, "no") {
+                Some(idx) -> docKind(doc, idx) == JBool && !docBool(doc, idx),
+                None -> false,
+            });
+            assertTrue("doc_null", match docObjectFind(doc, root, "nil") {
+                Some(idx) -> docKind(doc, idx) == JNull,
+                None -> false,
+            });
+            assertTrue("doc_name_eq", match docObjectFind(doc, root, "name") {
+                Some(idx) -> docKind(doc, idx) == JStr && docStrEq(doc, idx, "user_000001") && docStr(doc, idx) == "user_000001",
+                None -> false,
+            });
+            assertEqStr("doc_long_simd", longStr, match docObjectFind(doc, root, "long") {
+                Some(idx) -> docStr(doc, idx),
+                None -> "missing",
+            });
+            assertTrue("doc_esc_surrogate_nul", match docObjectFind(doc, root, "esc") {
+                Some(idx) -> {
+                    let s = docStr(doc, idx);
+                    strLen(s) == 8 && strByteAt(s, 1) == 10 && strByteAt(s, 3) == 0 && strByteAt(s, 4) == 240
+                },
+                None -> false,
+            });
+            assertTrue("doc_arr_nested", match docObjectFind(doc, root, "arr") {
+                Some(aIdx) ->
+                    docKind(doc, aIdx) == JArray
+                    && docNodeLen(doc, aIdx) == 3
+                    && match docArrayAt(doc, aIdx, 2) {
+                        Some(oIdx) -> match docObjectFind(doc, oIdx, "k") {
+                            Some(vIdx) -> docStrEq(doc, vIdx, "v"),
+                            None -> false,
+                        },
+                        None -> false,
+                    },
+                None -> false,
+            });
+            assertEqStr("doc_to_value_rt", match parse(docRaw) { Ok(v) -> stringify(v), Err(e) -> e }, stringify(docToValue(doc)))
+        },
+    };
+
+    // Effectful `parseDoc` / `parseDocStr` / `parseDocWithMaxDepth`
+    assertTrue("doc_eff_ok", match runFail(() -> parseDoc(immBytesFromString("[1,2,3]"))) {
+        Ok(d) -> docLen(d) == 3,
+        Err(_) -> false,
+    });
+    assertTrue("doc_eff_str_ok", match runFail(() -> parseDocStr("{\"a\":1}")) {
+        Ok(d) -> docLen(d) == 1,
+        Err(_) -> false,
+    });
+    assertTrue("doc_depth_128_rejects_130", isErr(parseDocStrResult(bufToString(b))));
+    assertTrue("doc_depth_256_accepts_130", match runFail(() -> parseDocWithMaxDepth(256, immBytesFromString(bufToString(b)))) {
+        Ok(d) -> docLen(d) == 1,
+        Err(_) -> false,
+    });
+
+    // Dense array retry path (exceeds initialNodeCap = len / 6 + 64)
+    let dense = bytesNew();
+    bytesPushByte(dense, 91);
+    let _ = for (k = 0) {
+        if (k < 250) {
+            if (k > 0) bytesPushByte(dense, 44);
+            bytesPushByte(dense, 48);
+            continue(k + 1)
+        } else ()
+    };
+    bytesPushByte(dense, 93);
+    assertTrue("doc_dense_retry", match parseDocResult(bytesFreeze(dense)) {
+        Ok(d) -> docLen(d) == 250 && match docArrayAt(d, 0, 249) { Some(idx) -> docInt(d, idx) == 0, None -> false },
+        Err(_) -> false,
+    });
+
+    // Strict RFC 8259 rejections on `parseDocResult`
+    assertTrue("doc_rej_empty", isErr(parseDocStrResult("")));
+    assertTrue("doc_rej_ws_only", isErr(parseDocStrResult("   \t\r\n")));
+    let ffBytes = bytesNew();
+    bytesPushByte(ffBytes, 12);
+    bytesPushByte(ffBytes, 49);
+    assertTrue("doc_rej_formfeed", isErr(parseDocResult(bytesFreeze(ffBytes))));
+    assertTrue("doc_rej_leading_zero", isErr(parseDocStrResult("01")));
+    assertTrue("doc_rej_neg_leading_zero", isErr(parseDocStrResult("-01")));
+    assertTrue("doc_rej_plus", isErr(parseDocStrResult("+1")));
+    assertTrue("doc_rej_dot_end", isErr(parseDocStrResult("1.")));
+    assertTrue("doc_rej_bad_exp", isErr(parseDocStrResult("1e+")));
+    assertTrue("doc_rej_inf", isErr(parseDocStrResult("1e500")));
+    assertTrue("doc_rej_i64_ov", isErr(parseDocStrResult("9223372036854775808")));
+    assertTrue("doc_rej_trailing", isErr(parseDocStrResult("1 2")));
+    assertTrue("doc_rej_trailing_comma_arr", isErr(parseDocStrResult("[1,]")));
+    assertTrue("doc_rej_trailing_comma_obj", isErr(parseDocStrResult("{\"a\":1,}")));
+    assertTrue("doc_rej_ctrl_str", isErr(parseDocStrResult("\"a\nb\"")));
+    assertTrue("doc_rej_lone_hi_surr", isErr(parseDocStrResult("\"\\uD800\"")));
+    assertTrue("doc_rej_lone_lo_surr", isErr(parseDocStrResult("\"\\uDC00\"")));
+    // Invalid raw UTF-8 (overlong 0xC0 0xAF and surrogate 0xED 0xA0 0x80)
+    let badUtf8 = bytesNew();
+    bytesPushByte(badUtf8, 34);
+    bytesPushByte(badUtf8, 192);
+    bytesPushByte(badUtf8, 175);
+    bytesPushByte(badUtf8, 34);
+    assertTrue("doc_rej_overlong_utf8", isErr(parseDocResult(bytesFreeze(badUtf8))));
+    let badSurrUtf8 = bytesNew();
+    bytesPushByte(badSurrUtf8, 34);
+    bytesPushByte(badSurrUtf8, 237);
+    bytesPushByte(badSurrUtf8, 160);
+    bytesPushByte(badSurrUtf8, 128);
+    bytesPushByte(badSurrUtf8, 34);
+    assertTrue("doc_rej_surrogate_utf8", isErr(parseDocResult(bytesFreeze(badSurrUtf8))));
 
     printLn("PASS [json]: all specs verified")
 }

@@ -17,6 +17,15 @@ use parsec.{
     eatSymbol, expectSymbol, commit, eof,
     skipSpaces, lex, floatLit, quotedString
 }
+pub use json.doc_tape.{
+    JsonDoc, JsonKind, JNull, JBool, JInt, JFloat, JStr, JArray, JObject,
+    docRoot, docNodeCount, docIsValid, docKind, docLen, docNodeLen, docNodeEnd,
+    docInt, docBool, docFloat, docStr, docStrEq, docArrayAt, docObjectFind,
+    docNodeToValue, docToValue
+}
+pub use json.doc.{
+    parseDoc, parseDocResult, parseDocStr, parseDocStrResult, parseDocWithMaxDepth
+}
 
 verified def isNonFiniteFloat(f: Float): Bool = {
     let bits = floatToBits64(f);

@@ -1,24 +1,25 @@
+use std.bytes.{immBytesFromString}
 use std.result.{Ok, Err}
 use std.buf.{bufNew, bufPushStr, bufToString}
 use std.str.intToStr
 use std.bench.{bench, blackBox}
-use json.{parse, stringify}
+use json.{parse, parseDocResult, docLen, stringify}
 
 def buildLargeJson(nObjs: Int): String = {
     let b = bufNew();
     bufPushStr(b, "[");
-    let i = cellNew(0);
-    while (cellGet(i) < nObjs) {
-        let idx = cellGet(i);
-        if (idx > 0) bufPushStr(b, ",") else ();
-        bufPushStr(b, "{\"id\":");
-        bufPushStr(b, intToStr(idx));
-        bufPushStr(b, ",\"name\":\"item_");
-        bufPushStr(b, intToStr(idx));
-        bufPushStr(b, "\",\"score\":");
-        bufPushStr(b, intToStr(idx % 100));
-        bufPushStr(b, ".25,\"active\":true}");
-        cellSet(i, idx + 1)
+    let _ = for (idx = 0) {
+        if (idx < nObjs) {
+            if (idx > 0) bufPushStr(b, ",");
+            bufPushStr(b, "{\"id\":");
+            bufPushStr(b, intToStr(idx));
+            bufPushStr(b, ",\"name\":\"item_");
+            bufPushStr(b, intToStr(idx));
+            bufPushStr(b, "\",\"score\":");
+            bufPushStr(b, intToStr(idx % 100));
+            bufPushStr(b, ".25,\"active\":true}");
+            continue(idx + 1)
+        } else ()
     };
     bufPushStr(b, "]");
     bufToString(b)
@@ -26,7 +27,14 @@ def buildLargeJson(nObjs: Int): String = {
 
 def main(): Void = {
     let payload = buildLargeJson(200);
-    let _ = bench("json parse 200 objects", () -> {
+    let raw = immBytesFromString(payload);
+    let _ = bench("json parseDoc 200 objects (flat-tape)", () -> {
+        match parseDocResult(raw) {
+            Ok(doc) -> { let _ = blackBox(docLen(doc)); () },
+            Err(_) -> (),
+        }
+    });
+    let _ = bench("json parse 200 objects (Value)", () -> {
         match parse(payload) {
             Ok(v) -> { let _ = blackBox(v); () },
             Err(_) -> (),

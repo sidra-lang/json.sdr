@@ -1,0 +1,35 @@
+/// CLI decoder for Nicolas Seriot's JSONTestSuite (`tools/json_test_decoder.sdr`).
+///
+/// Usage:
+///   json_test_decoder <file.json>   # reads file via readFileBytes -> bytesFreeze -> parseDocResult
+///   json_test_decoder               # reads stdin via readStdinAll -> immBytesFromString -> parseDocResult
+/// Exits 0 on valid RFC 8259 JSON, 1 on invalid JSON or I/O error.
+use std.bytes.{bytesFreeze, immBytesFromString}
+use std.result.{Ok, Err}
+use sys.env.{argCount, argAt}
+use sys.fs.{readFileBytes}
+use sys.io.{readStdinAll}
+use sys.proc.{exit}
+use json.doc.{parseDocResult}
+
+def main(): Void = {
+    let rawRes =
+        if (argCount() >= 2) {
+            match readFileBytes(argAt(1)) {
+                Ok(b) -> Ok(bytesFreeze(b)),
+                Err(e) -> Err(e),
+            }
+        } else {
+            match readStdinAll() {
+                Ok(s) -> Ok(immBytesFromString(s)),
+                Err(e) -> Err(e),
+            }
+        };
+    match rawRes {
+        Err(_) -> exit(1),
+        Ok(raw) -> match parseDocResult(raw) {
+            Ok(_) -> exit(0),
+            Err(_) -> exit(1),
+        },
+    }
+}
