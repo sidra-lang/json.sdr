@@ -147,15 +147,17 @@ def main(): Void = {
 
   // 5. Nesting depth limit
   let b = bufNew();
-  let i = cellNew(0);
-  while (cellGet(i) < 130) {
-    bufPushStr(b, "[");
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < 130) {
+      bufPushStr(b, "[");
+      continue(i + 1)
+    } else ()
   };
-  let j = cellNew(0);
-  while (cellGet(j) < 130) {
-    bufPushStr(b, "]");
-    cellSet(j, cellGet(j) + 1)
+  for (j = 0) {
+    if (j < 130) {
+      bufPushStr(b, "]");
+      continue(j + 1)
+    } else ()
   };
   assertTrue("depth_128_rejects_130", isErr(parse(bufToString(b))));
   assertTrue("depth_256_accepts_130", match parseWithMaxDepth(256, bufToString(b)) { Ok(_) -> true, Err(_) -> false });

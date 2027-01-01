@@ -39,25 +39,15 @@ verified def scanDigitsEnd(src: String, len: Int, start: Int): Int
 =
   if (start >= len) start
   else {
-    let posCell = cellNew(start);
-    let resCell = cellNew(len);
-    while (cellGet(posCell) < len)
-      invariant {
-        let p = cellGet(posCell);
-        let r = cellGet(resCell);
-        start <= p && p <= len && start <= r && r <= len
-      }
-      decreases len - cellGet(posCell)
+    for (p = start)
+      invariant start <= p && p <= len
+      decreases len - p
     {
-      let p = cellGet(posCell);
-      if (isDigitByte(strByteAt(src, p))) {
-        cellSet(posCell, p + 1)
-      } else {
-        cellSet(resCell, p);
-        cellSet(posCell, len)
-      }
-    };
-    cellGet(resCell)
+      if (p < len) {
+        if (isDigitByte(strByteAt(src, p))) continue(p + 1)
+        else p
+      } else p
+    }
   }
 
 verified def scanBoundedI64Loop(src: String, len: Int, limit: Int64, start: Int): (Int, Int64, Bool)
@@ -69,39 +59,28 @@ verified def scanBoundedI64Loop(src: String, len: Int, limit: Int64, start: Int)
 =
   if (start >= len) (start, intToI64(0), false)
   else {
-    let posCell = cellNew(start);
-    let accCell = cellNew(intToI64(0));
-    let ovCell = cellNew(false);
-    let resCell = cellNew(len);
     let maxDiv = limit / intToI64(10);
     let maxMod = limit % intToI64(10);
-    while (cellGet(posCell) < len)
-      invariant {
-        let p = cellGet(posCell);
-        let r = cellGet(resCell);
-        start <= p && p <= len && start <= r && r <= len
-      }
-      decreases len - cellGet(posCell)
+    for (p = start, acc = intToI64(0))
+      invariant start <= p && p <= len
+      decreases len - p
     {
-      let p = cellGet(posCell);
-      let b = strByteAt(src, p);
-      if (b >= 48 && b <= 57) {
-        let d = intToI64(b - 48);
-        let cur = cellGet(accCell);
-        if (cur > maxDiv || (cur == maxDiv && d > maxMod)) {
-          cellSet(ovCell, true);
-          cellSet(resCell, p);
-          cellSet(posCell, len)
+      if (p < len) {
+        let b = strByteAt(src, p);
+        if (b >= 48 && b <= 57) {
+          let d = intToI64(b - 48);
+          if (acc > maxDiv || (acc == maxDiv && d > maxMod)) {
+            (p, acc, true)
+          } else {
+            continue(p + 1, acc * intToI64(10) + d)
+          }
         } else {
-          cellSet(accCell, cur * intToI64(10) + d);
-          cellSet(posCell, p + 1)
+          (p, acc, false)
         }
       } else {
-        cellSet(resCell, p);
-        cellSet(posCell, len)
+        (len, acc, false)
       }
-    };
-    (cellGet(resCell), cellGet(accCell), cellGet(ovCell))
+    }
   }
 
 def parseJsonNumber(s: ByteCursor): Result Value ParseFail = {
@@ -181,37 +160,20 @@ def parseJsonArray(s: ByteCursor, depth: Int, maxDepth: Int): Result Value Parse
       eatSymbol(s, "]")?;
       Ok(VArr(Nil))
     } else {
-      let acc = cellNew(Nil);
-      let looping = cellNew(true);
-      let failCell: Cell (Option ParseFail) = cellNew(None);
-      while (cellGet(looping)) {
-        match parseJsonValueDepth(s, depth, maxDepth) {
-          Err(e) -> {
-            cellSet(failCell, Some(e));
-            cellSet(looping, false)
-          },
-          Ok(item) -> {
-            cellSet(acc, Cons(item, cellGet(acc)));
-            let next = bytePeek(s);
-            if (next == 44) {
-              let _ = eatSymbol(s, ",");
-              ()
-            } else if (next == 93) {
-              let _ = eatSymbol(s, "]");
-              cellSet(looping, false)
-            } else {
-              match expectSymbol(s, "]", "expected ',' or ']' in JSON array") {
-                Err(e2) -> cellSet(failCell, Some(e2)),
-                Ok(_) -> (),
-              };
-              cellSet(looping, false)
-            }
-          },
+      for (acc = Nil) {
+        let item = parseJsonValueDepth(s, depth, maxDepth)?;
+        let nextAcc = Cons(item, acc);
+        let next = bytePeek(s);
+        if (next == 44) {
+          let _ = eatSymbol(s, ",");
+          continue(nextAcc)
+        } else if (next == 93) {
+          let _ = eatSymbol(s, "]");
+          Ok(VArr(listRev(nextAcc)))
+        } else {
+          expectSymbol(s, "]", "expected ',' or ']' in JSON array")?;
+          Ok(VArr(listRev(nextAcc)))
         }
-      };
-      match cellGet(failCell) {
-        Some(e) -> Err(e),
-        None -> Ok(VArr(listRev(cellGet(acc)))),
       }
     }
   }
@@ -227,51 +189,22 @@ def parseJsonObject(s: ByteCursor, depth: Int, maxDepth: Int): Result Value Pars
       eatSymbol(s, "}")?;
       Ok(VObj(Nil))
     } else {
-      let acc = cellNew(Nil);
-      let looping = cellNew(true);
-      let failCell: Cell (Option ParseFail) = cellNew(None);
-      while (cellGet(looping)) {
-        match lex(s, quotedString) {
-          Err(e) -> {
-            cellSet(failCell, Some(e));
-            cellSet(looping, false)
-          },
-          Ok(key) -> {
-            match expectSymbol(s, ":", "expected ':' after JSON object key") {
-              Err(e2) -> {
-                cellSet(failCell, Some(e2));
-                cellSet(looping, false)
-              },
-              Ok(_) -> match parseJsonValueDepth(s, depth, maxDepth) {
-                Err(e3) -> {
-                  cellSet(failCell, Some(e3));
-                  cellSet(looping, false)
-                },
-                Ok(val) -> {
-                  cellSet(acc, Cons((key, val), cellGet(acc)));
-                  let next = bytePeek(s);
-                  if (next == 44) {
-                    let _ = eatSymbol(s, ",");
-                    ()
-                  } else if (next == 125) {
-                    let _ = eatSymbol(s, "}");
-                    cellSet(looping, false)
-                  } else {
-                    match expectSymbol(s, "}", "expected ',' or '}' in JSON object") {
-                      Err(e4) -> cellSet(failCell, Some(e4)),
-                      Ok(_) -> (),
-                    };
-                    cellSet(looping, false)
-                  }
-                },
-              },
-            }
-          },
+      for (acc = Nil) {
+        let key = lex(s, quotedString)?;
+        expectSymbol(s, ":", "expected ':' after JSON object key")?;
+        let val = parseJsonValueDepth(s, depth, maxDepth)?;
+        let nextAcc = Cons((key, val), acc);
+        let next = bytePeek(s);
+        if (next == 44) {
+          let _ = eatSymbol(s, ",");
+          continue(nextAcc)
+        } else if (next == 125) {
+          let _ = eatSymbol(s, "}");
+          Ok(VObj(listRev(nextAcc)))
+        } else {
+          expectSymbol(s, "}", "expected ',' or '}' in JSON object")?;
+          Ok(VObj(listRev(nextAcc)))
         }
-      };
-      match cellGet(failCell) {
-        Some(e) -> Err(e),
-        None -> Ok(VObj(listRev(cellGet(acc)))),
       }
     }
   }
@@ -319,53 +252,52 @@ verified def emitJsonString(b: StringBuf, s: String): Void = {
   bufPushByte(b, 34);
   let n = strLen(s);
   // Fast path: check if any byte needs JSON escaping; if not, bulk memcpy whole string
-  let needsEsc = cellNew(false);
-  let k = cellNew(0);
-  while (cellGet(k) < n && !cellGet(needsEsc))
-    invariant 0 <= cellGet(k) && cellGet(k) <= n
+  let needsEsc = for (k = 0)
+    invariant 0 <= k && k <= n
   {
-    let idx = cellGet(k);
-    let c = strByteAt(s, idx);
-    if (c == 34 || c == 92 || c < 32) cellSet(needsEsc, true) else ();
-    cellSet(k, idx + 1)
+    if (k < n) {
+      let c = strByteAt(s, k);
+      if (c == 34 || c == 92 || c < 32) true
+      else continue(k + 1)
+    } else false
   };
-  if (!cellGet(needsEsc)) {
+  if (!needsEsc) {
     bufPushStr(b, s)
   } else {
-    let i = cellNew(0);
-    while (cellGet(i) < n)
-      invariant 0 <= cellGet(i) && cellGet(i) <= n
+    for (i = 0)
+      invariant 0 <= i && i <= n
     {
-      let idx = cellGet(i);
-      let c = strByteAt(s, idx);
-      if (c == 34) bufPushStr(b, "\\\"")
-      else if (c == 92) bufPushStr(b, "\\\\")
-      else if (c == 8) bufPushStr(b, "\\b")
-      else if (c == 12) bufPushStr(b, "\\f")
-      else if (c == 10) bufPushStr(b, "\\n")
-      else if (c == 13) bufPushStr(b, "\\r")
-      else if (c == 9) bufPushStr(b, "\\t")
-      else if (c < 32) {
-        bufPushStr(b, "\\u00");
-        bufPushByte(b, hexDigitByte((c >>> 4) & 15));
-        bufPushByte(b, hexDigitByte(c & 15))
-      } else {
-        bufPushByte(b, c)
-      };
-      cellSet(i, idx + 1)
+      if (i < n) {
+        let c = strByteAt(s, i);
+        if (c == 34) bufPushStr(b, "\\\"")
+        else if (c == 92) bufPushStr(b, "\\\\")
+        else if (c == 8) bufPushStr(b, "\\b")
+        else if (c == 12) bufPushStr(b, "\\f")
+        else if (c == 10) bufPushStr(b, "\\n")
+        else if (c == 13) bufPushStr(b, "\\r")
+        else if (c == 9) bufPushStr(b, "\\t")
+        else if (c < 32) {
+          bufPushStr(b, "\\u00");
+          bufPushByte(b, hexDigitByte((c >>> 4) & 15));
+          bufPushByte(b, hexDigitByte(c & 15))
+        } else {
+          bufPushByte(b, c)
+        };
+        continue(i + 1)
+      } else ()
     }
   };
   bufPushByte(b, 34)
 }
 
 verified def emitIndent(b: StringBuf, spaces: Int): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < spaces)
-    invariant 0 <= cellGet(i)
+  for (i = 0)
+    invariant 0 <= i
   {
-    let cur = cellGet(i);
-    bufPushByte(b, 32);
-    cellSet(i, cur + 1)
+    if (i < spaces) {
+      bufPushByte(b, 32);
+      continue(i + 1)
+    } else ()
   }
 }
 
@@ -383,19 +315,16 @@ verified def emitValue(b: StringBuf, v: Value, pretty: Bool, indent: Int): Void 
   VArr(Nil) -> bufPushStr(b, "[]"),
   VArr(xs) -> {
     bufPushByte(b, 91);
-    let cur = cellNew(xs);
-    let first = cellNew(true);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    for (cur = xs, first = true) {
+      match cur {
         Cons(h, t) -> {
-          if (!cellGet(first)) bufPushByte(b, 44) else ();
-          cellSet(first, false);
+          if (!first) bufPushByte(b, 44) else ();
           if (pretty) {
             bufPushByte(b, 10);
             emitIndent(b, indent + 2)
           } else ();
           emitValue(b, h, pretty, indent + 2);
-          cellSet(cur, t)
+          continue(t, false)
         },
         Nil -> (),
       }
@@ -409,13 +338,10 @@ verified def emitValue(b: StringBuf, v: Value, pretty: Bool, indent: Int): Void 
   VObj(Nil) -> bufPushStr(b, "{}"),
   VObj(fields) -> {
     bufPushByte(b, 123);
-    let cur = cellNew(fields);
-    let first = cellNew(true);
-    while (match cellGet(cur) { Nil -> false, _ -> true }) {
-      match cellGet(cur) {
+    for (cur = fields, first = true) {
+      match cur {
         Cons((k, val), t) -> {
-          if (!cellGet(first)) bufPushByte(b, 44) else ();
-          cellSet(first, false);
+          if (!first) bufPushByte(b, 44) else ();
           if (pretty) {
             bufPushByte(b, 10);
             emitIndent(b, indent + 2)
@@ -423,7 +349,7 @@ verified def emitValue(b: StringBuf, v: Value, pretty: Bool, indent: Int): Void 
           emitJsonString(b, k);
           if (pretty) bufPushStr(b, ": ") else bufPushByte(b, 58);
           emitValue(b, val, pretty, indent + 2);
-          cellSet(cur, t)
+          continue(t, false)
         },
         Nil -> (),
       }
